@@ -1,6 +1,6 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -15,7 +15,7 @@ export async function addStaffAction(
   _prev: ActionResult | null,
   formData: FormData,
 ): Promise<ActionResult> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const name = String(formData.get("name") ?? "").trim();
   const staffIdInput = String(formData.get("staffId") ?? "").trim();
@@ -31,6 +31,7 @@ export async function addStaffAction(
   }
   try {
     await db.insert(staff).values({
+      organizationId: session.organizationId,
       name,
       staffId,
       phone: phone || null,
@@ -51,7 +52,7 @@ export async function updateStaffAction(
   _prev: ActionResult | null,
   formData: FormData,
 ): Promise<ActionResult> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const id = Number(formData.get("id") ?? 0);
   const name = String(formData.get("name") ?? "").trim();
@@ -75,7 +76,7 @@ export async function updateStaffAction(
         phone: phone || null,
         ...(pin ? { pinHash: await hashPin(pin), mustChangePin: true } : {}),
       })
-      .where(eq(staff.id, id));
+      .where(and(eq(staff.id, id), eq(staff.organizationId, session.organizationId)));
   } catch (error) {
     if (error instanceof Error && error.message.toLowerCase().includes("staff_staff_id_unique")) {
       return { error: "This Staff ID is already in use." };
@@ -89,24 +90,24 @@ export async function updateStaffAction(
 
 /** Staff ko active/inactive toggle karo (deactivate = dropdown me nahi dikhega). */
 export async function toggleStaffAction(formData: FormData): Promise<void> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const id = Number(formData.get("id") ?? 0);
   const active = formData.get("active") === "true";
   if (!Number.isSafeInteger(id) || id <= 0) return;
 
-  await db.update(staff).set({ isActive: !active }).where(eq(staff.id, id));
+  await db.update(staff).set({ isActive: !active }).where(and(eq(staff.id, id), eq(staff.organizationId, session.organizationId)));
   revalidatePath("/settings");
   revalidatePath(`/staff/${id}`);
 }
 
 export async function removeStaffAction(formData: FormData): Promise<void> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const id = Number(formData.get("id") ?? 0);
   if (!Number.isSafeInteger(id) || id <= 0) return;
 
-  await db.update(staff).set({ isActive: false }).where(eq(staff.id, id));
+  await db.update(staff).set({ isActive: false }).where(and(eq(staff.id, id), eq(staff.organizationId, session.organizationId)));
   revalidatePath("/settings");
   revalidatePath(`/staff/${id}`);
 }

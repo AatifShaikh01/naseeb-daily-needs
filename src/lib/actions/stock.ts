@@ -1,6 +1,6 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db, stockIn } from "@/db";
 import { todayIST } from "@/lib/dates";
@@ -14,7 +14,7 @@ export async function createStockEntriesAction(
   _prev: ActionResult | null,
   formData: FormData,
 ): Promise<ActionResult> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const raw = formData.get("entries");
   let entries: unknown = [];
@@ -36,6 +36,7 @@ export async function createStockEntriesAction(
   const { entryDate, note, entries: rows } = parsed.data;
   await db.insert(stockIn).values(
     rows.map((r) => ({
+      organizationId: session.organizationId,
       entryDate,
       productId: r.productId,
       boxes: r.boxes,
@@ -54,7 +55,7 @@ export async function updateStockEntryAction(
   _prev: ActionResult | null,
   formData: FormData,
 ): Promise<ActionResult> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const id = Number(formData.get("id") ?? 0);
   if (!id) return { error: "Entry not found." };
@@ -72,7 +73,7 @@ export async function updateStockEntryAction(
   await db
     .update(stockIn)
     .set({ entryDate, productId, boxes, expiryDate: expiryDate || null, note: note ?? "" })
-    .where(eq(stockIn.id, id));
+    .where(and(eq(stockIn.id, id), eq(stockIn.organizationId, session.organizationId)));
 
   revalidatePath("/stock");
   revalidatePath("/stock-in");
@@ -80,12 +81,12 @@ export async function updateStockEntryAction(
 }
 
 export async function deleteStockEntryAction(formData: FormData): Promise<ActionResult> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const id = Number(formData.get("id") ?? 0);
   if (!id) return { error: "Invalid entry." };
 
-  await db.delete(stockIn).where(eq(stockIn.id, id));
+  await db.delete(stockIn).where(and(eq(stockIn.id, id), eq(stockIn.organizationId, session.organizationId)));
 
   revalidatePath("/stock");
   revalidatePath("/stock-in");

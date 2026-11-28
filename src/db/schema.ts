@@ -16,9 +16,10 @@ import {
 /* Settings table — store global app configuration (low_stock_limit, business name, phone) */
 export const settings = pgTable("settings", {
   id: serial("id").primaryKey(),
-  key: text("key").notNull().unique(),
+  organizationId: integer("organization_id").notNull().references(() => organizations.id),
+  key: text("key").notNull(),
   value: text("value").notNull(),
-});
+}, (t) => [uniqueIndex("settings_org_key_unique").on(t.organizationId, t.key)]);
 
 /* Enums */
 export const paymentStatusEnum = pgEnum("payment_status", [
@@ -34,11 +35,25 @@ export const saleApprovalStatusEnum = pgEnum("sale_approval_status", [
 export const paymentModeEnum = pgEnum("payment_mode", ["cash", "upi", "bank"]);
 export const staffRoleEnum = pgEnum("staff_role", ["admin", "staff"]);
 
+/* Organizations — har agency ke liye alag SaaS workspace */
+export const organizations = pgTable(
+  "organizations",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("organizations_slug_unique").on(t.slug)],
+);
+
 /* Users — single owner login (username + PIN) */
 export const users = pgTable(
   "users",
   {
     id: serial("id").primaryKey(),
+    organizationId: integer("organization_id").notNull().references(() => organizations.id),
     name: text("name").notNull(),
     username: text("username").notNull(),
     pinHash: text("pin_hash").notNull(),
@@ -54,6 +69,7 @@ export const users = pgTable(
 /* Staff — login support ke saath (staff ID + PIN se login kar sakte hain) */
 export const staff = pgTable("staff", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id").notNull().references(() => organizations.id),
   name: text("name").notNull(),
   staffId: text("staff_id").notNull(),
   phone: text("phone"),
@@ -65,11 +81,12 @@ export const staff = pgTable("staff", {
     .notNull()
     .defaultNow(),
 },
-(t) => [uniqueIndex("staff_staff_id_unique").on(t.staffId)]);
+(t) => [uniqueIndex("staff_org_staff_id_unique").on(t.organizationId, t.staffId)]);
 
 /* Customers — din ke udhaar customers ki poori history */
 export const customers = pgTable("customers", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id").notNull().references(() => organizations.id),
   name: text("name").notNull(),
   phone: text("phone").notNull().unique(),
   email: text("email"),
@@ -88,6 +105,7 @@ export const customers = pgTable("customers", {
 /* Customer Payments — alag se customer ko di gayi payment (udhaar recovery) */
 export const customerPayments = pgTable("customer_payments", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id").notNull().references(() => organizations.id),
   customerId: integer("customer_id")
     .notNull()
     .references(() => customers.id, { onDelete: "cascade" }),
@@ -102,6 +120,7 @@ export const customerPayments = pgTable("customer_payments", {
 /* Activity Logs — kisne kya kiya (audit trail) */
 export const activityLogs = pgTable("activity_logs", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id").notNull().references(() => organizations.id),
   staffId: integer("staff_id").references(() => staff.id),
   action: text("action").notNull(),
   entityType: text("entity_type").notNull(),
@@ -114,6 +133,7 @@ export const activityLogs = pgTable("activity_logs", {
 /* Products — e.g. Bisleri 500ml, Maaza 1 ltr */
 export const products = pgTable("products", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id").notNull().references(() => organizations.id),
   name: text("name").notNull(),
   size: text("size").notNull(),
   defaultRatePerBox: numeric("default_rate_per_box", {
@@ -131,6 +151,7 @@ export const stockIn = pgTable(
   "stock_in",
   {
     id: serial("id").primaryKey(),
+    organizationId: integer("organization_id").notNull().references(() => organizations.id),
     entryDate: date("entry_date").notNull(),
     expiryDate: date("expiry_date"),
     productId: integer("product_id")
@@ -150,6 +171,7 @@ export const sales = pgTable(
   "sales",
   {
     id: serial("id").primaryKey(),
+    organizationId: integer("organization_id").notNull().references(() => organizations.id),
     saleDate: date("sale_date").notNull(),
     customerName: text("customer_name").notNull(),
     customerPhone: text("customer_phone"),
@@ -180,6 +202,7 @@ export const sales = pgTable(
 /* Sale Items */
 export const saleItems = pgTable("sale_items", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id").notNull().references(() => organizations.id),
   saleId: integer("sale_id")
     .notNull()
     .references(() => sales.id, { onDelete: "cascade" }),
@@ -193,6 +216,7 @@ export const saleItems = pgTable("sale_items", {
 /* Payments */
 export const payments = pgTable("payments", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id").notNull().references(() => organizations.id),
   saleId: integer("sale_id")
     .notNull()
     .references(() => sales.id, { onDelete: "cascade" }),
@@ -206,6 +230,7 @@ export const payments = pgTable("payments", {
 /* Suppliers — maal khareedne wale (udhaar ledger ke liye) */
 export const suppliers = pgTable("suppliers", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id").notNull().references(() => organizations.id),
   name: text("name").notNull(),
   phone: text("phone"),
   createdAt: timestamp("created_at", { withTimezone: true })
@@ -221,6 +246,7 @@ export const purchases = pgTable(
   "purchases",
   {
     id: serial("id").primaryKey(),
+    organizationId: integer("organization_id").notNull().references(() => organizations.id),
     entryDate: date("entry_date").notNull(),
     supplierId: integer("supplier_id")
       .notNull()
@@ -243,6 +269,7 @@ export const purchases = pgTable(
 /* Purchase Items — kaunsa product, kitne boxes, kis rate par */
 export const purchaseItems = pgTable("purchase_items", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id").notNull().references(() => organizations.id),
   purchaseId: integer("purchase_id")
     .notNull()
     .references(() => purchases.id, { onDelete: "cascade" }),
@@ -256,6 +283,7 @@ export const purchaseItems = pgTable("purchase_items", {
 /* Supplier Payments — supplier ko di gayi payment */
 export const supplierPayments = pgTable("supplier_payments", {
   id: serial("id").primaryKey(),
+  organizationId: integer("organization_id").notNull().references(() => organizations.id),
   purchaseId: integer("purchase_id").references(() => purchases.id, {
     onDelete: "set null",
   }),

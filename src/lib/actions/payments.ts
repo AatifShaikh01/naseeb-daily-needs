@@ -1,6 +1,6 @@
 "use server";
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -49,7 +49,7 @@ export async function recordSalePaymentAction(
       hasItems: sql<boolean>`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id})`,
     })
     .from(sales)
-    .where(eq(sales.id, saleId));
+    .where(and(eq(sales.id, saleId), eq(sales.organizationId, session.organizationId)));
   if (!sale) return { error: "Sale not found." };
   if (!isSaleRelatedToStaff(sale, session)) return { error: "You can only collect payments for your related sales." };
 
@@ -64,6 +64,7 @@ export async function recordSalePaymentAction(
     .insert(payments)
     .values({
       saleId,
+      organizationId: session.organizationId,
       amount: amount.toFixed(2),
       paidOn,
       mode,
@@ -72,7 +73,7 @@ export async function recordSalePaymentAction(
   await db
     .update(sales)
     .set({ paidAmount: newPaid.toFixed(2), paymentStatus: statusFor(newPaid, total) })
-    .where(eq(sales.id, saleId));
+    .where(and(eq(sales.id, saleId), eq(sales.organizationId, session.organizationId)));
 
   revalidatePath("/pending");
   revalidatePath("/sales");
@@ -115,7 +116,8 @@ export async function recordCustomerPaymentAction(
       paidAmount: sales.paidAmount,
       hasItems: sql<boolean>`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id})`,
     })
-    .from(sales);
+    .from(sales)
+    .where(eq(sales.organizationId, session.organizationId));
   const tn = normName(customerName);
   const tp = normPhone(customerPhone);
   const mine = all
@@ -141,6 +143,7 @@ export async function recordCustomerPaymentAction(
       .insert(payments)
       .values({
         saleId: s.id,
+        organizationId: session.organizationId,
         amount: applied.toFixed(2),
         paidOn,
         mode,
@@ -150,7 +153,7 @@ export async function recordCustomerPaymentAction(
     await db
       .update(sales)
       .set({ paidAmount: newPaid.toFixed(2), paymentStatus: statusFor(newPaid, total) })
-      .where(eq(sales.id, s.id));
+      .where(and(eq(sales.id, s.id), eq(sales.organizationId, session.organizationId)));
     remaining = Math.round((remaining - applied) * 100) / 100;
   }
 
@@ -163,6 +166,7 @@ export async function recordCustomerPaymentAction(
       .insert(payments)
       .values({
         saleId: last.id,
+        organizationId: session.organizationId,
         amount: remaining.toFixed(2),
         paidOn,
         mode,
@@ -172,7 +176,7 @@ export async function recordCustomerPaymentAction(
     await db
       .update(sales)
       .set({ paidAmount: newPaid.toFixed(2), paymentStatus: statusFor(newPaid, Number(last.totalAmount)) })
-      .where(eq(sales.id, last.id));
+      .where(and(eq(sales.id, last.id), eq(sales.organizationId, session.organizationId)));
   }
 
   revalidatePath("/pending");

@@ -5,13 +5,17 @@ import { PurchasesClient } from "@/components/purchase/purchases-client";
 import { SupplierForm } from "@/components/purchase/supplier-form";
 import { db, products, purchaseItems, purchases, supplierPayments, suppliers } from "@/db";
 import { todayIST } from "@/lib/dates";
+import { getSession } from "@/lib/actions/auth";
+import { redirect } from "next/navigation";
 
 export const metadata = { title: "Purchases" };
 
 export default async function PurchasesPage() {
+  const session = await getSession();
+  if (!session) redirect("/login");
   const [productRows, supplierRows, purchRows, itemRows, payRows] = await Promise.all([
-    db.select({ id: products.id, name: products.name, size: products.size }).from(products).orderBy(asc(products.id)),
-    db.select({ id: suppliers.id, name: suppliers.name, phone: suppliers.phone }).from(suppliers).orderBy(asc(suppliers.id)),
+    db.select({ id: products.id, name: products.name, size: products.size }).from(products).where(eq(products.organizationId, session.organizationId)).orderBy(asc(products.id)),
+    db.select({ id: suppliers.id, name: suppliers.name, phone: suppliers.phone }).from(suppliers).where(eq(suppliers.organizationId, session.organizationId)).orderBy(asc(suppliers.id)),
     db
       .select({
         id: purchases.id,
@@ -23,6 +27,7 @@ export default async function PurchasesPage() {
         note: purchases.note,
       })
       .from(purchases)
+      .where(eq(purchases.organizationId, session.organizationId))
       .orderBy(desc(purchases.entryDate), desc(purchases.id)),
     db
       .select({
@@ -34,7 +39,8 @@ export default async function PurchasesPage() {
         ratePerBox: purchaseItems.ratePerBox,
       })
       .from(purchaseItems)
-      .innerJoin(products, eq(purchaseItems.productId, products.id)),
+      .innerJoin(products, eq(purchaseItems.productId, products.id))
+      .where(eq(purchaseItems.organizationId, session.organizationId)),
     db
       .select({
         id: supplierPayments.id,
@@ -46,6 +52,7 @@ export default async function PurchasesPage() {
         note: supplierPayments.note,
       })
       .from(supplierPayments)
+      .where(eq(supplierPayments.organizationId, session.organizationId))
       .orderBy(asc(supplierPayments.paidOn), asc(supplierPayments.id)),
   ]);
 

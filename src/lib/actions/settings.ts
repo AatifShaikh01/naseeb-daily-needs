@@ -1,6 +1,6 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db, settings } from "@/db";
 import { requireAdmin } from "@/lib/authorization";
@@ -20,18 +20,20 @@ export type SettingsActionResult = {
  *   - low_stock_limit (number as string)
  *   - business_name
  *   - business_phone
+ *   - delivery_load_sheet
  */
 
 async function getSetting(key: string): Promise<string | null> {
-  const [row] = await db.select().from(settings).where(eq(settings.key, key));
+  const session = await requireAdmin();
+  const [row] = await db.select().from(settings).where(and(eq(settings.organizationId, session.organizationId), eq(settings.key, key)));
   return row?.value ?? null;
 }
 
 export async function getSettingsAction(): Promise<SettingsActionResult> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   try {
-    const lowStockLimit = String(await lowStockThreshold());
+    const lowStockLimit = String(await lowStockThreshold(session.organizationId));
     const businessName = (await getSetting("business_name")) ?? "NASEEB DAILY NEEDS & AGENCIES";
     const businessPhone = (await getSetting("business_phone")) ?? "";
 
@@ -50,7 +52,7 @@ export async function updateSettingAction(
   _prev: SettingsActionResult | null,
   formData: FormData,
 ): Promise<SettingsActionResult> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const key = String(formData.get("key") ?? "").trim();
   const value = String(formData.get("value") ?? "").trim();
@@ -60,7 +62,7 @@ export async function updateSettingAction(
   }
 
   // Validate allowed keys
-  const allowed = ["low_stock_limit", "business_name", "business_phone"];
+  const allowed = ["low_stock_limit", "business_name", "business_phone", "delivery_load_sheet"];
   if (!allowed.includes(key)) {
     return { error: "Invalid setting key." };
   }
@@ -72,15 +74,19 @@ export async function updateSettingAction(
       return { error: "Low-stock limit must be a whole number between 1 and 1,000,000." };
     }
   }
+  if (key === "delivery_load_sheet" && value !== "on" && value !== "off") {
+    return { error: "Load sheet setting must be on or off." };
+  }
 
   try {
-    const [existing] = await db.select().from(settings).where(eq(settings.key, key));
+    const [existing] = await db.select().from(settings).where(and(eq(settings.organizationId, session.organizationId), eq(settings.key, key)));
     if (existing) {
       await db.update(settings).set({ value }).where(eq(settings.id, existing.id));
     } else {
-      await db.insert(settings).values({ key, value });
+      await db.insert(settings).values({ organizationId: session.organizationId, key, value });
     }
     revalidatePath("/settings");
+    revalidatePath("/sales");
     revalidatePath("/stock");
     revalidatePath("/");
     return { ok: true };

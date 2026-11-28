@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db, products, stockIn } from "@/db";
 import { todayIST } from "@/lib/dates";
+import { getSession } from "@/lib/actions/auth";
+import { redirect } from "next/navigation";
 
 export const metadata = { title: "Stock In" };
 
@@ -18,22 +20,24 @@ export default async function StockInPage({
 }: {
   searchParams: Promise<{ tab?: string; from?: string; to?: string }>;
 }) {
+  const session = await getSession();
+  if (!session) redirect("/login");
   const params = await searchParams;
   const today = todayIST();
   const tab = params.tab === "today" ? "today" : "history";
 
-  const productRows = await db.select().from(products).orderBy(asc(products.id));
+  const productRows = await db.select().from(products).where(eq(products.organizationId, session.organizationId)).orderBy(asc(products.id));
   const productOpts = productRows.map((p) => ({ id: p.id, name: p.name, size: p.size }));
 
   const todayEntries = await db
     .select()
     .from(stockIn)
-    .where(eq(stockIn.entryDate, today))
+    .where(and(eq(stockIn.organizationId, session.organizationId), eq(stockIn.entryDate, today)))
     .orderBy(desc(stockIn.id));
 
   const from = params.from ?? "";
   const to = params.to ?? "";
-  const conditions = [];
+  const conditions = [eq(stockIn.organizationId, session.organizationId)];
   if (from) conditions.push(gte(stockIn.entryDate, from));
   if (to) conditions.push(lte(stockIn.entryDate, to));
   const historyEntries =

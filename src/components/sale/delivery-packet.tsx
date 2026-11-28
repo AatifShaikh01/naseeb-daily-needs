@@ -25,6 +25,7 @@ type SalesSelectionListProps = {
   products: SaleProduct[];
   staff: SaleStaff[];
   today: string;
+  loadSheetEnabled: boolean;
 };
 
 const money = (amount: number) => `Rs.${amount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -57,7 +58,11 @@ function packetHeading(
   doc.line(30, 56, width - 30, 56);
 }
 
-async function buildDeliveryPacket(sales: PacketSale[], date: string): Promise<Blob> {
+async function buildDeliveryPacket(
+  sales: PacketSale[],
+  date: string,
+  loadSheetEnabled: boolean,
+): Promise<Blob> {
   const { jsPDF } = await import("jspdf");
   const { default: autoTable } = await import("jspdf-autotable");
   const doc = new jsPDF({ unit: "pt", format: "a4" });
@@ -91,7 +96,7 @@ async function buildDeliveryPacket(sales: PacketSale[], date: string): Promise<B
   checklistRows.push(["", "TOTAL", "", String(totalBoxes), money(sales.reduce((sum, sale) => sum + sale.totalAmount, 0)), "", ""]);
   autoTable(doc, {
     startY: 82,
-    head: [["#", "Customer", "Phone", "Total boxes", "Amount", "Payment (Paid / Partial / Pending)", "Delivered ✓"]],
+    head: [["#", "Customer", "Phone", "Total boxes", "Amount", "Payment (Paid / Partial / Pending)", "Customer signature"]],
     body: checklistRows,
     theme: "grid",
     styles: { font: "helvetica", fontSize: 9, cellPadding: 5, minCellHeight: 25, textColor: [35, 35, 35] },
@@ -103,11 +108,14 @@ async function buildDeliveryPacket(sales: PacketSale[], date: string): Promise<B
       3: { cellWidth: 60, halign: "center" },
       4: { cellWidth: 75, halign: "right" },
       5: { cellWidth: 150 },
-      6: { cellWidth: 68, halign: "center" },
+      6: { cellWidth: 100, halign: "center" },
     },
     didDrawCell: (data) => {
       if (data.section === "body" && data.column.index === 6 && data.row.index < sales.length) {
-        drawCheckbox(doc, data.cell.x + data.cell.width / 2 - 4.5, data.cell.y + data.cell.height / 2 - 4.5);
+        doc.setDrawColor(100, 100, 100);
+        doc.setLineWidth(0.6);
+        const y = data.cell.y + data.cell.height - 8;
+        doc.line(data.cell.x + 12, y, data.cell.x + data.cell.width - 12, y);
       }
     },
     margin: { left: 30, right: 30, bottom: 32 },
@@ -116,6 +124,54 @@ async function buildDeliveryPacket(sales: PacketSale[], date: string): Promise<B
   doc.setFontSize(8);
   doc.setTextColor(100, 100, 100);
   doc.text("Driver signature: ______________________________", pageWidth - 30, pageHeight - 18, { align: "right" });
+
+  if (loadSheetEnabled) {
+    const productTotals = new Map<string, number>();
+    for (const sale of sales) {
+      for (const item of sale.items) {
+        const label = `${item.productName}${item.productSize ? ` (${item.productSize})` : ""}`;
+        productTotals.set(label, (productTotals.get(label) ?? 0) + item.boxes);
+      }
+    }
+    const summaryRows = [...productTotals.entries()].map(([product, boxes], index) => [
+      String(index + 1),
+      product,
+      String(boxes),
+      "",
+    ]);
+    summaryRows.push(["", "TOTAL BOXES", String(totalBoxes), ""]);
+
+    doc.addPage("a4", "portrait");
+    packetHeading(doc, sales[0].branding.businessName, "PRODUCT LOAD SUMMARY", formatDate(date));
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(40, 40, 40);
+    doc.text(`Total boxes to load: ${totalBoxes}`, 30, 74);
+    autoTable(doc, {
+      startY: 84,
+      head: [["#", "Product", "Quantity (boxes)", "Loaded ✓"]],
+      body: summaryRows,
+      theme: "grid",
+      styles: { font: "helvetica", fontSize: 10, cellPadding: 6, minCellHeight: 26, textColor: [35, 35, 35] },
+      headStyles: { fillColor: [15, 118, 110], textColor: [255, 255, 255], fontSize: 9, minCellHeight: 32 },
+      columnStyles: {
+        0: { cellWidth: 35, halign: "center" },
+        1: { cellWidth: 260 },
+        2: { cellWidth: 95, halign: "center" },
+        3: { cellWidth: 95, halign: "center" },
+      },
+      didDrawCell: (data) => {
+        if (
+          data.section === "body" &&
+          data.column.index === 3 &&
+          data.row.index < summaryRows.length - 1
+        ) {
+          drawCheckbox(doc, data.cell.x + data.cell.width / 2 - 4.5, data.cell.y + data.cell.height / 2 - 4.5);
+        }
+      },
+      margin: { left: 30, right: 30, bottom: 32 },
+    });
+  }
 
   const productLabels = [...new Set(sales.flatMap((sale) =>
     sale.items.map((item) => `${item.productName}${item.productSize ? ` (${item.productSize})` : ""}`),
@@ -139,15 +195,16 @@ async function buildDeliveryPacket(sales: PacketSale[], date: string): Promise<B
   });
   loadRows.push(["", "TOTAL LOAD", ...loadTotals.map(String), String(totalBoxes)]);
 
-  doc.addPage("a4", "landscape");
-  packetHeading(doc, sales[0].branding.businessName, "VEHICLE LOAD SHEET", formatDate(date));
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
-  doc.setTextColor(40, 40, 40);
-  doc.text(`Customers: ${sales.length}     Total boxes to load: ${totalBoxes}`, 30, 74);
-  const fixedWidth = 28 + 130 + 48;
-  const productWidth = Math.max(34, Math.min(74, (pageWidth - 60 - fixedWidth) / Math.max(1, productLabels.length)));
-  autoTable(doc, {
+  if (loadSheetEnabled) {
+    doc.addPage("a4", "landscape");
+    packetHeading(doc, sales[0].branding.businessName, "VEHICLE LOAD SHEET", formatDate(date));
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(40, 40, 40);
+    doc.text(`Customers: ${sales.length}     Total boxes to load: ${totalBoxes}`, 30, 74);
+    const fixedWidth = 28 + 130 + 48;
+    const productWidth = Math.max(34, Math.min(74, (pageWidth - 60 - fixedWidth) / Math.max(1, productLabels.length)));
+    autoTable(doc, {
     startY: 84,
     head: [["#", "Customer", ...productLabels, "Total boxes"]],
     body: loadRows,
@@ -162,8 +219,9 @@ async function buildDeliveryPacket(sales: PacketSale[], date: string): Promise<B
     },
     horizontalPageBreak: true,
     horizontalPageBreakRepeat: [0, 1],
-    margin: { left: 30, right: 30, bottom: 30 },
-  });
+      margin: { left: 30, right: 30, bottom: 30 },
+    });
+  }
 
   return doc.output("blob");
 }
@@ -185,6 +243,7 @@ export function SalesSelectionList({
   products,
   staff,
   today,
+  loadSheetEnabled,
 }: SalesSelectionListProps) {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
@@ -214,7 +273,7 @@ export function SalesSelectionList({
     if (print) printWindow = window.open("", "_blank");
     setBusy(true);
     try {
-      const blob = await buildDeliveryPacket(selected, today);
+      const blob = await buildDeliveryPacket(selected, today, loadSheetEnabled);
       const url = URL.createObjectURL(blob);
       if (printWindow) {
         printWindow.location.href = url;
@@ -259,7 +318,8 @@ export function SalesSelectionList({
             </Button>
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
-            Includes one bill page per order, a payment checklist and a product-wise vehicle load sheet.
+            Includes one bill page per order, a payment checklist
+            {loadSheetEnabled ? ", a product-wise load summary and a vehicle load sheet" : ""}.
           </p>
         </div>
       ) : null}

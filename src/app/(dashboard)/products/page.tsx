@@ -1,10 +1,12 @@
-import { desc } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
+import { redirect } from "next/navigation";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { ProductForm } from "@/components/catalog/product-form";
 import { ProductList } from "@/components/catalog/product-list";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db, products } from "@/db";
+import { getSession } from "@/lib/actions/auth";
 
 export const metadata = { title: "Products" };
 
@@ -14,9 +16,11 @@ export default async function ProductsPage({
 }: {
   searchParams: Promise<{ edit?: string }>;
 }) {
+  const session = await getSession();
+  if (!session) redirect("/login");
   const { edit } = await searchParams;
 
-  const rows = await db.select().from(products).orderBy(desc(products.id));
+  const rows = await db.select().from(products).where(eq(products.organizationId, session.organizationId)).orderBy(desc(products.id));
   const editing = edit ? rows.find((p) => p.id === Number(edit)) : undefined;
 
   return (

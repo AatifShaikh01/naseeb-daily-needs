@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { db, staff, users } from "@/db";
+import { db, organizations, staff, users } from "@/db";
 import { hashPin, PIN_PATTERN, verifyPin } from "@/lib/pin";
 import { recordAttempt, clearAttempts, isLoginAllowed } from "@/lib/rate-limit";
 import {
@@ -36,10 +36,30 @@ export async function getSession(): Promise<SessionUser | null> {
   if (!token) return null;
   const session = await verifySessionToken(token);
   if (!session) return null;
+  if (session.accountType === "developer") {
+    const username = process.env.DEVELOPER_USERNAME?.trim();
+    const pin = process.env.DEVELOPER_PIN?.trim();
+    if (!username || !pin || session.username !== username) return null;
+  }
+  if (session.accountType === "owner") {
+    const [owner] = await db
+      .select({ organizationId: users.organizationId })
+      .from(users)
+      .where(and(eq(users.id, session.uid), eq(users.username, session.username)))
+      .limit(1);
+    if (!owner || owner.organizationId !== session.organizationId) return null;
+    const [organization] = await db
+      .select({ isActive: organizations.isActive })
+      .from(organizations)
+      .where(eq(organizations.id, session.organizationId))
+      .limit(1);
+    if (!organization?.isActive) return null;
+  }
   if (session.accountType === "staff") {
     const [staffMember] = await db
       .select({
         staffId: staff.staffId,
+        organizationId: staff.organizationId,
         role: staff.role,
         isActive: staff.isActive,
         mustChangePin: staff.mustChangePin,
@@ -49,6 +69,7 @@ export async function getSession(): Promise<SessionUser | null> {
       .limit(1);
     if (
       !staffMember ||
+      staffMember.organizationId !== session.organizationId ||
       !staffMember.isActive ||
       staffMember.staffId !== session.username ||
       staffMember.role !== session.role ||
@@ -56,6 +77,12 @@ export async function getSession(): Promise<SessionUser | null> {
     ) {
       return null;
     }
+    const [organization] = await db
+      .select({ isActive: organizations.isActive })
+      .from(organizations)
+      .where(eq(organizations.id, session.organizationId))
+      .limit(1);
+    if (!organization?.isActive) return null;
   }
   return session;
 }
@@ -99,12 +126,21 @@ export async function loginAction(
     if (!staffMember.isActive) {
       return { error: "Staff account deactivate hai. Admin se contact karein." };
     }
+    const [organization] = await db
+      .select({ isActive: organizations.isActive })
+      .from(organizations)
+      .where(eq(organizations.id, staffMember.organizationId))
+      .limit(1);
+    if (!organization?.isActive) {
+      return { error: "Yeh agency currently inactive hai. Developer se contact karein." };
+    }
     if (!(await verifyPin(pin, staffMember.pinHash))) {
       return { error: "Galat PIN. Dobara try karein." };
     }
 
     account = {
       uid: staffMember.id,
+      organizationId: staffMember.organizationId,
       username: staffMember.staffId,
       name: staffMember.name,
       role: staffMember.role,
@@ -122,9 +158,18 @@ export async function loginAction(
     if (!owner || !(await verifyPin(pin, owner.pinHash))) {
       return { error: "Galat username ya PIN. Dobara try karein." };
     }
+    const [organization] = await db
+      .select({ isActive: organizations.isActive })
+      .from(organizations)
+      .where(eq(organizations.id, owner.organizationId))
+      .limit(1);
+    if (!organization?.isActive) {
+      return { error: "Yeh agency currently inactive hai. Developer se contact karein." };
+    }
 
     account = {
       uid: owner.id,
+      organizationId: owner.organizationId,
       username: owner.username,
       name: owner.name,
       role: "owner",
@@ -191,6 +236,7 @@ export async function changePinAction(
       .where(eq(staff.id, staffMember.id));
     refreshedSession = {
       uid: staffMember.id,
+      organizationId: staffMember.organizationId,
       username: staffMember.staffId,
       name: staffMember.name,
       role: staffMember.role,
@@ -214,6 +260,7 @@ export async function changePinAction(
       .where(eq(users.id, user.id));
     refreshedSession = {
       uid: user.id,
+      organizationId: user.organizationId,
       username: user.username,
       name: user.name,
       role: session.role,

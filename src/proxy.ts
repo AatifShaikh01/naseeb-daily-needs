@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
 
-const PUBLIC_PATHS = ["/login"];
+const PUBLIC_PATHS = ["/login", "/developer"];
 
 /** Login page, manifest, icons, sw.js etc. ko chhod kar baaki sab protected. */
 /** Next 16: ye file "proxy" convention use karti hai (pehle middleware tha). */
@@ -26,7 +26,19 @@ export async function proxy(req: NextRequest) {
 
   // Logged-in user login page par na jaaye
   if (pathname === "/login") {
-    return NextResponse.redirect(new URL("/", req.url));
+    return NextResponse.redirect(
+      new URL(session.accountType === "developer" ? "/developer" : "/", req.url),
+    );
+  }
+
+  if (session.accountType === "developer") {
+    if (pathname !== "/developer" && !pathname.startsWith("/developer/")) {
+      const url = req.nextUrl.clone();
+      url.pathname = "/developer";
+      url.search = "";
+      return NextResponse.redirect(url);
+    }
+    return NextResponse.next();
   }
 
   // Default PIN abhi bhi lag raha hai → pehle change karwao

@@ -12,6 +12,7 @@ import { todayIST } from "@/lib/dates";
 import { getSession } from "@/lib/actions/auth";
 import { isAdminSession, isStaffSession } from "@/lib/authorization";
 import { getBillBranding } from "@/lib/actions/bill-branding";
+import { isLoadSheetEnabled } from "@/lib/config";
 
 export const metadata = { title: "Sales" };
 
@@ -34,15 +35,17 @@ export default async function SalesPage({
 
   /* Staff + products (for name lookups + edit form) */
   const [staffRows, productRows, inRows, soldByProduct] = await Promise.all([
-    db.select({ id: staff.id, name: staff.name }).from(staff).orderBy(asc(staff.id)),
-    db.select().from(products).orderBy(asc(products.id)),
+    db.select({ id: staff.id, name: staff.name }).from(staff).where(eq(staff.organizationId, session.organizationId)).orderBy(asc(staff.id)),
+    db.select().from(products).where(eq(products.organizationId, session.organizationId)).orderBy(asc(products.id)),
     db
       .select({ productId: stockIn.productId, total: sql<string>`coalesce(sum(${stockIn.boxes}),0)` })
       .from(stockIn)
+      .where(eq(stockIn.organizationId, session.organizationId))
       .groupBy(stockIn.productId),
     db
       .select({ productId: saleItems.productId, total: sql<string>`coalesce(sum(${saleItems.boxes}),0)` })
       .from(saleItems)
+      .where(eq(saleItems.organizationId, session.organizationId))
       .groupBy(saleItems.productId),
   ]);
 
@@ -61,7 +64,7 @@ export default async function SalesPage({
   const editStaff = staffRows.map((s) => ({ id: s.id, name: s.name }));
 
   /* Build filter conditions */
-  const conds = [];
+  const conds = [eq(sales.organizationId, session.organizationId)];
   if (params.date) conds.push(eq(sales.saleDate, params.date));
   if (params.q?.trim()) conds.push(ilike(sales.customerName, `%${params.q.trim()}%`));
   if (params.staff) conds.push(eq(sales.deliveredBy, Number(params.staff)));
@@ -148,7 +151,9 @@ export default async function SalesPage({
   }));
 
   const hasFilter = Boolean(params.date || params.q || params.staff || params.status || params.approval);
-  const branding = canEdit ? await getBillBranding() : null;
+  const [branding, loadSheetEnabled] = canEdit
+    ? await Promise.all([getBillBranding(),     isLoadSheetEnabled(session.organizationId)])
+    : [null, false];
   const packetSales = branding
     ? cards.map((sale) => ({
         ...sale,
@@ -250,6 +255,7 @@ export default async function SalesPage({
             products={editProducts}
             staff={editStaff}
             today={todayIST()}
+            loadSheetEnabled={loadSheetEnabled}
           />
         ) : <div className="grid gap-3 lg:grid-cols-2">
           {cards.map((c) => (

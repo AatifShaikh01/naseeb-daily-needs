@@ -1,28 +1,34 @@
-import { asc, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
+import { redirect } from "next/navigation";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { StockBalanceList } from "@/components/stock/stock-balance-list";
 import { db, products, saleItems, stockIn } from "@/db";
 import { lowStockThreshold } from "@/lib/config";
+import { getSession } from "@/lib/actions/auth";
 
 export const metadata = { title: "Current Stock" };
 
 
 export default async function StockPage() {
-  const threshold = await lowStockThreshold();
+  const session = await getSession();
+  if (!session) redirect("/login");
+  const threshold = await lowStockThreshold(session.organizationId);
 
   /* Products (order by id) */
-  const productRows = await db.select().from(products).orderBy(asc(products.id));
+  const productRows = await db.select().from(products).where(eq(products.organizationId, session.organizationId)).orderBy(asc(products.id));
 
   /* Balance = total stock in − total sold, per product */
   const [inRows, soldByProduct] = await Promise.all([
     db
       .select({ productId: stockIn.productId, total: sql<string>`coalesce(sum(${stockIn.boxes}),0)` })
       .from(stockIn)
+      .where(eq(stockIn.organizationId, session.organizationId))
       .groupBy(stockIn.productId),
     db
       .select({ productId: saleItems.productId, total: sql<string>`coalesce(sum(${saleItems.boxes}),0)` })
       .from(saleItems)
+      .where(eq(saleItems.organizationId, session.organizationId))
       .groupBy(saleItems.productId),
   ]);
 

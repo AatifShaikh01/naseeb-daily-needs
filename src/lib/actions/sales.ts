@@ -12,6 +12,59 @@ import { isAdminSession, isStaffSession, requireAdmin } from "@/lib/authorizatio
 
 export type ActionResult = { error?: string; ok?: boolean };
 
+/** Admin se customer profile ka naam aur number sab matching sales par update hota hai. */
+export async function updateCustomerProfileAction(
+  _prev: ActionResult | null,
+  formData: FormData,
+): Promise<ActionResult> {
+  const session = await requireAdmin();
+
+  const saleId = Number(formData.get("saleId") ?? 0);
+  const name = String(formData.get("name") ?? "").trim();
+  const phone = String(formData.get("phone") ?? "").trim();
+  if (!Number.isSafeInteger(saleId) || saleId <= 0) return { error: "Customer not found." };
+  if (!name) return { error: "Enter the customer name." };
+  if (name.length > 100) return { error: "Customer name is too long." };
+  if (phone && !/^[0-9+\-\s]{6,15}$/.test(phone)) {
+    return { error: "Enter a valid phone number." };
+  }
+
+  const [reference] = await db
+    .select({ customerName: sales.customerName, customerPhone: sales.customerPhone })
+    .from(sales)
+    .where(eq(sales.id, saleId))
+    .limit(1);
+  if (!reference) return { error: "Customer not found." };
+
+  const oldName = reference.customerName.trim().toLocaleLowerCase();
+  const oldPhone = (reference.customerPhone ?? "").replace(/\D/g, "");
+  await db
+    .update(sales)
+    .set({
+      customerName: name,
+      customerPhone: phone || null,
+    })
+    .where(
+      and(
+        eq(sales.organizationId, session.organizationId),
+        eq(sql`lower(trim(${sales.customerName}))`, oldName),
+        eq(
+          sql`regexp_replace(coalesce(${sales.customerPhone}, ''), '[^0-9]', '', 'g')`,
+          oldPhone,
+        ),
+      ),
+    );
+
+  revalidatePath("/customers");
+  revalidatePath(`/customers/${saleId}`);
+  revalidatePath("/sales");
+  revalidatePath("/pending");
+  revalidatePath("/staff");
+  revalidatePath("/staff/daily");
+  revalidatePath("/");
+  return { ok: true };
+}
+
 type ParsedItem = {
   productId: number;
   boxes: number;
@@ -74,6 +127,7 @@ export async function createSaleAction(
   const [row] = await db
     .insert(sales)
     .values({
+      organizationId: session.organizationId,
       staffId: isStaffSession(session) ? session.uid : null,
       saleDate,
       customerName,
@@ -92,6 +146,7 @@ export async function createSaleAction(
     await db.insert(saleItems).values(
       items.map((it) => ({
         saleId: row.id,
+        organizationId: session.organizationId,
         productId: it.productId,
         boxes: it.boxes,
         ratePerBox: it.ratePerBox.toFixed(2),
@@ -102,6 +157,7 @@ export async function createSaleAction(
   if (paid > 0) {
     await db.insert(payments).values({
       saleId: row.id,
+      organizationId: session.organizationId,
       amount: paid.toFixed(2),
       paidOn: saleDate,
       mode: paymentMode,
@@ -125,7 +181,7 @@ export async function updateSaleAction(
   _prev: ActionResult | null,
   formData: FormData,
 ): Promise<ActionResult> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const id = Number(formData.get("id") ?? 0);
   if (!id) return { error: "Sale not found." };
@@ -172,13 +228,14 @@ export async function updateSaleAction(
       paymentMode,
       note: note ?? "",
     })
-    .where(eq(sales.id, id));
+    .where(and(eq(sales.id, id), eq(sales.organizationId, session.organizationId)));
 
   await db.delete(saleItems).where(eq(saleItems.saleId, id));
   if (items.length) {
     await db.insert(saleItems).values(
       items.map((it) => ({
         saleId: id,
+        organizationId: session.organizationId,
         productId: it.productId,
         boxes: it.boxes,
         ratePerBox: it.ratePerBox.toFixed(2),
@@ -203,6 +260,7 @@ export async function updateSaleAction(
   if (autoAmount > 0) {
     await db.insert(payments).values({
       saleId: id,
+      organizationId: session.organizationId,
       amount: autoAmount.toFixed(2),
       paidOn: saleDate,
       mode: paymentMode,
@@ -220,12 +278,12 @@ export async function updateSaleAction(
 }
 
 export async function deleteSaleAction(formData: FormData): Promise<ActionResult> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const id = Number(formData.get("id") ?? 0);
   if (!id) return { error: "Sale not found." };
 
-  await db.delete(sales).where(eq(sales.id, id));
+  await db.delete(sales).where(and(eq(sales.id, id), eq(sales.organizationId, session.organizationId)));
 
   revalidatePath("/sales");
   revalidatePath("/sale");
@@ -237,7 +295,7 @@ export async function deleteSaleAction(formData: FormData): Promise<ActionResult
 }
 
 export async function setSaleApprovalAction(formData: FormData): Promise<ActionResult> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const id = Number(formData.get("id") ?? 0);
   const status = formData.get("status");
@@ -248,7 +306,7 @@ export async function setSaleApprovalAction(formData: FormData): Promise<ActionR
   const [sale] = await db
     .update(sales)
     .set({ approvalStatus: status })
-    .where(and(eq(sales.id, id), eq(sales.approvalStatus, "pending")))
+    .where(and(eq(sales.id, id), eq(sales.organizationId, session.organizationId), eq(sales.approvalStatus, "pending")))
     .returning({ id: sales.id });
   if (!sale) return { error: "This sale is no longer awaiting review." };
 

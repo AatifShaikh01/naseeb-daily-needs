@@ -5,12 +5,13 @@ import { ArrowLeft, CalendarDays, CircleCheck, Clock3, Phone, ReceiptText } from
 
 import { PageHeader } from "@/components/layout/page-header";
 import { CustomerProfilePdf } from "@/components/customers/customer-profile-pdf";
+import { CustomerProfileEdit } from "@/components/customers/customer-profile-edit";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db, payments, products, saleItems, sales, staff } from "@/db";
 import { getSession } from "@/lib/actions/auth";
-import { isStaffSession } from "@/lib/authorization";
+import { isAdminSession, isStaffSession } from "@/lib/authorization";
 
 export const metadata = { title: "Customer Profile" };
 
@@ -67,7 +68,7 @@ export default async function CustomerProfilePage({
       deliveredBy: sales.deliveredBy,
     })
     .from(sales)
-    .where(eq(sales.id, saleId))
+    .where(and(eq(sales.id, saleId), eq(sales.organizationId, session.organizationId)))
     .limit(1);
   if (!referenceSale) notFound();
   if (
@@ -93,6 +94,7 @@ export default async function CustomerProfilePage({
     .from(sales)
     .where(
       and(
+        eq(sales.organizationId, session.organizationId),
         eq(sql`lower(trim(${sales.customerName}))`, normalizeName(referenceSale.customerName)),
         eq(
           sql`regexp_replace(coalesce(${sales.customerPhone}, ''), '[^0-9]', '', 'g')`,
@@ -118,7 +120,7 @@ export default async function CustomerProfilePage({
       })
       .from(saleItems)
       .innerJoin(products, eq(saleItems.productId, products.id))
-      .where(inArray(saleItems.saleId, saleIds)),
+      .where(and(eq(saleItems.organizationId, session.organizationId), inArray(saleItems.saleId, saleIds))),
     db
       .select({
         id: payments.id,
@@ -131,9 +133,9 @@ export default async function CustomerProfilePage({
       })
       .from(payments)
       .leftJoin(staff, eq(payments.staffId, staff.id))
-      .where(inArray(payments.saleId, saleIds))
+      .where(and(eq(payments.organizationId, session.organizationId), inArray(payments.saleId, saleIds)))
       .orderBy(asc(payments.paidOn), asc(payments.id)),
-    db.select({ id: staff.id, name: staff.name }).from(staff),
+    db.select({ id: staff.id, name: staff.name }).from(staff).where(eq(staff.organizationId, session.organizationId)),
   ]);
 
   const itemsBySale = new Map<number, typeof itemRows>();
@@ -202,7 +204,14 @@ export default async function CustomerProfilePage({
         </Button>
       </div>
       <PageHeader title={referenceSale.customerName} description="Complete customer orders, visits and payment history." />
-      <div className="mb-4 flex justify-end">
+      <div className="mb-4 flex justify-end gap-2">
+        {isAdminSession(session) ? (
+          <CustomerProfileEdit
+            saleId={saleId}
+            name={referenceSale.customerName}
+            phone={referenceSale.customerPhone}
+          />
+        ) : null}
         <CustomerProfilePdf
           customer={{
             name: referenceSale.customerName,

@@ -1,6 +1,6 @@
 "use server";
 
-import { inArray, sql } from "drizzle-orm";
+import { and, inArray, sql, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -34,7 +34,7 @@ export async function getBillBranding(): Promise<BillBranding> {
   const rows = await db
     .select({ key: settings.key, value: settings.value })
     .from(settings)
-    .where(inArray(settings.key, [...settingKeys]));
+    .where(and(eq(settings.organizationId, session.organizationId), inArray(settings.key, [...settingKeys])));
   const values = new Map(rows.map((row) => [row.key, row.value]));
   const template = values.get("bill_template");
 
@@ -62,7 +62,7 @@ export async function updateBillBrandingAction(
   _previous: BillBrandingActionResult | null,
   formData: FormData,
 ): Promise<BillBrandingActionResult> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const read = (key: string) => String(formData.get(key) ?? "").trim();
   const businessName = read("businessName");
@@ -118,9 +118,9 @@ export async function updateBillBrandingAction(
     ];
     await db
       .insert(settings)
-      .values(values)
+      .values(values.map((item) => ({ ...item, organizationId: session.organizationId })))
       .onConflictDoUpdate({
-        target: settings.key,
+        target: [settings.organizationId, settings.key],
         set: { value: sql`excluded.value` },
       });
 

@@ -50,6 +50,13 @@
       "when": 1793786061409,
       "tag": "0006_sale_approval_status",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1793786061409,
+      "tag": "0007_add_agency_tenants",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,6 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db, products } from "@/db";
 import { firstError, productSchema } from "@/lib/validation";
@@ -13,7 +13,7 @@ export async function saveProductAction(
   _prev: ActionResult | null,
   formData: FormData,
 ): Promise<ActionResult> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const id = Number(formData.get("id") ?? 0);
   const parsed = productSchema.safeParse({
@@ -37,9 +37,9 @@ export async function saveProductAction(
     await db
       .update(products)
       .set({ name, size, defaultRatePerBox: rateStr, isActive })
-      .where(eq(products.id, id));
+      .where(and(eq(products.id, id), eq(products.organizationId, session.organizationId)));
   } else {
-    await db.insert(products).values({ name, size, defaultRatePerBox: rateStr });
+    await db.insert(products).values({ organizationId: session.organizationId, name, size, defaultRatePerBox: rateStr });
   }
 
   revalidatePath("/products");
@@ -47,13 +47,13 @@ export async function saveProductAction(
 }
 
 export async function deleteProductAction(formData: FormData): Promise<ActionResult> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const id = Number(formData.get("id") ?? 0);
   if (!id) return { error: "Invalid product." };
 
   try {
-    await db.delete(products).where(eq(products.id, id));
+    await db.delete(products).where(and(eq(products.id, id), eq(products.organizationId, session.organizationId)));
   } catch {
     return { error: "This product is used in stock or sales and cannot be deleted." };
   }

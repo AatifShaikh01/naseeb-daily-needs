@@ -8,7 +8,7 @@ export function isStaffSession(session: SessionUser): boolean {
 }
 
 export function isAdminSession(session: SessionUser): boolean {
-  return session.accountType !== "staff" || session.role === "admin";
+  return session.accountType === "owner" || session.accountType === "developer" || session.role === "admin";
 }
 
 export function isSaleRelatedToStaff(

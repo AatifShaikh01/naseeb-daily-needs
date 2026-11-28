@@ -1,4 +1,4 @@
-import { asc, eq, or } from "drizzle-orm";
+import { and, asc, eq, or } from "drizzle-orm";
 import { redirect } from "next/navigation";
 
 import { CustomerDirectory, type CustomerSummary } from "@/components/customers/customer-directory";
@@ -32,9 +32,12 @@ export default async function CustomersPage() {
     })
     .from(sales)
     .where(
-      isStaffSession(session)
+      and(
+        eq(sales.organizationId, session.organizationId),
+        isStaffSession(session)
         ? or(eq(sales.staffId, session.uid), eq(sales.deliveredBy, session.uid))
         : undefined,
+      ),
     )
     .orderBy(asc(sales.saleDate), asc(sales.id));
 

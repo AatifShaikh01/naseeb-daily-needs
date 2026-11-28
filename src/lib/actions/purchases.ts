@@ -15,7 +15,7 @@ export async function createSupplierAction(
   _prev: ActionResult | null,
   formData: FormData,
 ): Promise<ActionResult> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const parsed = supplierSchema.safeParse({
     name: formData.get("name"),
@@ -24,6 +24,7 @@ export async function createSupplierAction(
   if (!parsed.success) return { error: firstError(parsed.error) };
 
   await db.insert(suppliers).values({
+    organizationId: session.organizationId,
     name: parsed.data.name.trim(),
     phone: parsed.data.phone ?? null,
   });
@@ -49,7 +50,7 @@ export async function createPurchaseAction(
   _prev: ActionResult | null,
   formData: FormData,
 ): Promise<ActionResult> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const items = parseItems(formData.get("items"));
   const parsed = purchaseSchema.safeParse({
@@ -82,6 +83,7 @@ export async function createPurchaseAction(
   const [row] = await db
     .insert(purchases)
     .values({
+      organizationId: session.organizationId,
       entryDate,
       supplierId,
       direction,
@@ -94,6 +96,7 @@ export async function createPurchaseAction(
   await db.insert(purchaseItems).values(
     parsedItems.map((it) => ({
       purchaseId: row.id,
+      organizationId: session.organizationId,
       productId: it.productId,
       boxes: sign * it.boxes,
       ratePerBox: it.ratePerBox.toFixed(2),
@@ -110,6 +113,7 @@ export async function createPurchaseAction(
   await db.insert(stockIn).values(
     parsedItems.map((it) => ({
       entryDate,
+      organizationId: session.organizationId,
       productId: it.productId,
       boxes: sign * it.boxes,
       note: `Purchase #${row.id} · ${supplierRow?.name ?? "Supplier"}`,
@@ -119,6 +123,7 @@ export async function createPurchaseAction(
   if (paid !== 0) {
     await db.insert(supplierPayments).values({
       purchaseId: row.id,
+      organizationId: session.organizationId,
       supplierId,
       amount: Math.abs(paid).toFixed(2),
       paidOn: entryDate,
@@ -138,7 +143,7 @@ export async function updatePurchaseAction(
   _prev: ActionResult | null,
   formData: FormData,
 ): Promise<ActionResult> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const id = Number(formData.get("id") ?? 0);
   if (!id) return { error: "Purchase not found." };
@@ -178,13 +183,14 @@ export async function updatePurchaseAction(
       paidAmount: paid.toFixed(2),
       note: note ?? "",
     })
-    .where(eq(purchases.id, id));
+    .where(and(eq(purchases.id, id), eq(purchases.organizationId, session.organizationId)));
 
   // Replace items
-  await db.delete(purchaseItems).where(eq(purchaseItems.purchaseId, id));
+  await db.delete(purchaseItems).where(and(eq(purchaseItems.purchaseId, id), eq(purchaseItems.organizationId, session.organizationId)));
   await db.insert(purchaseItems).values(
     parsedItems.map((it) => ({
       purchaseId: id,
+      organizationId: session.organizationId,
       productId: it.productId,
       boxes: sign * it.boxes,
       ratePerBox: it.ratePerBox.toFixed(2),
@@ -195,13 +201,14 @@ export async function updatePurchaseAction(
   const [supplierRow] = await db
     .select({ name: suppliers.name })
     .from(suppliers)
-    .where(eq(suppliers.id, supplierId));
+    .where(and(eq(suppliers.id, supplierId), eq(suppliers.organizationId, session.organizationId)));
   await db.delete(stockIn).where(
     sql`${stockIn.note} LIKE ${`Purchase #${id} · %`}`,
   );
   await db.insert(stockIn).values(
     parsedItems.map((it) => ({
       entryDate,
+      organizationId: session.organizationId,
       productId: it.productId,
       boxes: sign * it.boxes,
       note: `Purchase #${id} · ${supplierRow?.name ?? "Supplier"}`,
@@ -224,6 +231,7 @@ export async function updatePurchaseAction(
   if (autoAmount > 0) {
     await db.insert(supplierPayments).values({
       purchaseId: id,
+      organizationId: session.organizationId,
       supplierId,
       amount: autoAmount.toFixed(2),
       paidOn: entryDate,
@@ -240,15 +248,15 @@ export async function updatePurchaseAction(
 
 /** Purchase delete — items, stock-in, payments, then the purchase itself. */
 export async function deletePurchaseAction(formData: FormData): Promise<ActionResult> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const id = Number(formData.get("id") ?? 0);
   if (!id) return { error: "Purchase not found." };
 
-  await db.delete(purchaseItems).where(eq(purchaseItems.purchaseId, id));
-  await db.delete(stockIn).where(sql`${stockIn.note} LIKE ${`Purchase #${id} · %`}`);
-  await db.delete(supplierPayments).where(eq(supplierPayments.purchaseId, id));
-  await db.delete(purchases).where(eq(purchases.id, id));
+  await db.delete(purchaseItems).where(and(eq(purchaseItems.purchaseId, id), eq(purchaseItems.organizationId, session.organizationId)));
+  await db.delete(stockIn).where(and(eq(stockIn.organizationId, session.organizationId), sql`${stockIn.note} LIKE ${`Purchase #${id} · %`}`));
+  await db.delete(supplierPayments).where(and(eq(supplierPayments.purchaseId, id), eq(supplierPayments.organizationId, session.organizationId)));
+  await db.delete(purchases).where(and(eq(purchases.id, id), eq(purchases.organizationId, session.organizationId)));
 
   revalidatePath("/purchases");
   revalidatePath("/stock");
@@ -261,7 +269,7 @@ export async function recordSupplierPaymentAction(
   _prev: ActionResult | null,
   formData: FormData,
 ): Promise<ActionResult> {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const parsed = supplierPaymentSchema.safeParse({
     supplierId: formData.get("supplierId"),
@@ -283,7 +291,10 @@ export async function recordSupplierPaymentAction(
     })
     .from(purchases)
     .where(
-      sql`${purchases.supplierId} = ${supplierId} AND (${purchases.totalAmount} - ${purchases.paidAmount}) > 0`,
+      and(
+        eq(purchases.organizationId, session.organizationId),
+        sql`${purchases.supplierId} = ${supplierId} AND (${purchases.totalAmount} - ${purchases.paidAmount}) > 0`,
+      ),
     )
     .orderBy(sql`${purchases.entryDate} asc, ${purchases.id} asc`);
 
@@ -311,13 +322,14 @@ export async function recordSupplierPaymentAction(
     await db
       .update(purchases)
       .set({ paidAmount: (Math.round((Number(p.paid) + use) * 100) / 100).toFixed(2) })
-      .where(eq(purchases.id, p.id));
+      .where(and(eq(purchases.id, p.id), eq(purchases.organizationId, session.organizationId)));
   }
 
   if (allocations.length > 0) {
     await db.insert(supplierPayments).values(
       allocations.map((allocation) => ({
         purchaseId: allocation.purchaseId,
+        organizationId: session.organizationId,
         supplierId,
         amount: allocation.amount.toFixed(2),
         paidOn,

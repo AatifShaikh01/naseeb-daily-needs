@@ -1,5 +1,6 @@
 import { ChevronDown, ShieldCheck } from "lucide-react";
-import { desc } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
+import { redirect } from "next/navigation";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { StaffForm } from "@/components/settings/staff-form";
@@ -7,9 +8,11 @@ import { StaffList } from "@/components/settings/staff-list";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { BillBrandingForm } from "@/components/settings/bill-branding-form";
 import { StockThresholdForm } from "@/components/settings/stock-threshold-form";
+import { LoadSheetForm } from "@/components/settings/load-sheet-form";
 import { getBillBranding } from "@/lib/actions/bill-branding";
-import { lowStockThreshold } from "@/lib/config";
+import { isLoadSheetEnabled, lowStockThreshold } from "@/lib/config";
 import { db, staff } from "@/db";
+import { getSession } from "@/lib/actions/auth";
 
 export const metadata = { title: "Settings" };
 
@@ -19,6 +22,8 @@ export default async function SettingsPage({
 }: {
   searchParams: Promise<{ added?: string }>;
 }) {
+  const session = await getSession();
+  if (!session) redirect("/login");
   const { added } = await searchParams;
   const rows = await db
     .select({
@@ -29,10 +34,12 @@ export default async function SettingsPage({
       isActive: staff.isActive,
     })
     .from(staff)
+    .where(eq(staff.organizationId, session.organizationId))
     .orderBy(desc(staff.id));
-  const [billBranding, stockThreshold] = await Promise.all([
+  const [billBranding, stockThreshold, loadSheetEnabled] = await Promise.all([
     getBillBranding(),
-    lowStockThreshold(),
+    lowStockThreshold(session.organizationId),
+    isLoadSheetEnabled(session.organizationId),
   ]);
 
   return (
@@ -70,6 +77,18 @@ export default async function SettingsPage({
         </CardHeader>
         <CardContent>
           <StockThresholdForm threshold={stockThreshold} />
+        </CardContent>
+      </Card>
+
+      <Card className="mt-6">
+        <CardHeader>
+          <CardTitle>Delivery load sheet</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Combined delivery packet me product-wise load sheet pages include karein ya nahi.
+          </p>
+        </CardHeader>
+        <CardContent>
+          <LoadSheetForm enabled={loadSheetEnabled} />
         </CardContent>
       </Card>
 
