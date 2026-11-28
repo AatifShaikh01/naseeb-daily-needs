@@ -46,10 +46,10 @@ export async function recordSalePaymentAction(
       paidAmount: sales.paidAmount,
       staffId: sales.staffId,
       deliveredBy: sales.deliveredBy,
-      hasItems: sql<boolean>`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id})`,
+      hasItems: sql<boolean>`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id} and ${saleItems.agencyId} = ${session.agencyId})`,
     })
     .from(sales)
-    .where(and(eq(sales.id, saleId), eq(sales.organizationId, session.organizationId)));
+    .where(and(eq(sales.id, saleId), eq(sales.agencyId, session.agencyId)));
   if (!sale) return { error: "Sale not found." };
   if (!isSaleRelatedToStaff(sale, session)) return { error: "You can only collect payments for your related sales." };
 
@@ -64,7 +64,7 @@ export async function recordSalePaymentAction(
     .insert(payments)
     .values({
       saleId,
-      organizationId: session.organizationId,
+      agencyId: session.agencyId,
       amount: amount.toFixed(2),
       paidOn,
       mode,
@@ -73,7 +73,7 @@ export async function recordSalePaymentAction(
   await db
     .update(sales)
     .set({ paidAmount: newPaid.toFixed(2), paymentStatus: statusFor(newPaid, total) })
-    .where(and(eq(sales.id, saleId), eq(sales.organizationId, session.organizationId)));
+    .where(and(eq(sales.id, saleId), eq(sales.agencyId, session.agencyId)));
 
   revalidatePath("/pending");
   revalidatePath("/sales");
@@ -114,10 +114,10 @@ export async function recordCustomerPaymentAction(
       deliveredBy: sales.deliveredBy,
       totalAmount: sales.totalAmount,
       paidAmount: sales.paidAmount,
-      hasItems: sql<boolean>`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id})`,
+      hasItems: sql<boolean>`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id} and ${saleItems.agencyId} = ${session.agencyId})`,
     })
     .from(sales)
-    .where(eq(sales.organizationId, session.organizationId));
+    .where(eq(sales.agencyId, session.agencyId));
   const tn = normName(customerName);
   const tp = normPhone(customerPhone);
   const mine = all
@@ -143,7 +143,7 @@ export async function recordCustomerPaymentAction(
       .insert(payments)
       .values({
         saleId: s.id,
-        organizationId: session.organizationId,
+        agencyId: session.agencyId,
         amount: applied.toFixed(2),
         paidOn,
         mode,
@@ -153,7 +153,7 @@ export async function recordCustomerPaymentAction(
     await db
       .update(sales)
       .set({ paidAmount: newPaid.toFixed(2), paymentStatus: statusFor(newPaid, total) })
-      .where(and(eq(sales.id, s.id), eq(sales.organizationId, session.organizationId)));
+      .where(and(eq(sales.id, s.id), eq(sales.agencyId, session.agencyId)));
     remaining = Math.round((remaining - applied) * 100) / 100;
   }
 
@@ -166,7 +166,7 @@ export async function recordCustomerPaymentAction(
       .insert(payments)
       .values({
         saleId: last.id,
-        organizationId: session.organizationId,
+        agencyId: session.agencyId,
         amount: remaining.toFixed(2),
         paidOn,
         mode,
@@ -176,7 +176,7 @@ export async function recordCustomerPaymentAction(
     await db
       .update(sales)
       .set({ paidAmount: newPaid.toFixed(2), paymentStatus: statusFor(newPaid, Number(last.totalAmount)) })
-      .where(and(eq(sales.id, last.id), eq(sales.organizationId, session.organizationId)));
+      .where(and(eq(sales.id, last.id), eq(sales.agencyId, session.agencyId)));
   }
 
   revalidatePath("/pending");

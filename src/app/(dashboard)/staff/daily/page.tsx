@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { ArrowLeft, Banknote, CalendarDays, IndianRupee, ShoppingCart } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db, payments, products, saleItems, sales, staff } from "@/db";
 import { formatDate, todayIST } from "@/lib/dates";
-import { requireAdmin } from "@/lib/authorization";
+import { isAgencyModuleEnabled, requireAdmin } from "@/lib/authorization";
+import { redirect } from "next/navigation";
 
 export const metadata = { title: "Daily Staff Report" };
 
@@ -35,12 +36,13 @@ export default async function DailyStaffReportPage({
 }: {
   searchParams: Promise<{ date?: string }>;
 }) {
-  await requireAdmin();
+  const session = await requireAdmin();
+  if (!(await isAgencyModuleEnabled(session.agencyId, "reports"))) redirect("/");
   const query = await searchParams;
   const date = validDate(query.date);
 
   const [staffRows, saleRows, dailyPaymentRows] = await Promise.all([
-    db.select({ id: staff.id, name: staff.name }).from(staff).orderBy(asc(staff.name)),
+    db.select({ id: staff.id, name: staff.name }).from(staff).where(eq(staff.agencyId, session.agencyId)).orderBy(asc(staff.name)),
     db
       .select({
         id: sales.id,
@@ -55,7 +57,7 @@ export default async function DailyStaffReportPage({
         note: sales.note,
       })
       .from(sales)
-      .where(eq(sales.saleDate, date))
+      .where(and(eq(sales.agencyId, session.agencyId), eq(sales.saleDate, date)))
       .orderBy(desc(sales.id)),
     db
       .select({
@@ -68,8 +70,8 @@ export default async function DailyStaffReportPage({
         note: payments.note,
       })
       .from(payments)
-      .innerJoin(sales, eq(payments.saleId, sales.id))
-      .where(eq(payments.paidOn, date))
+      .innerJoin(sales, and(eq(payments.saleId, sales.id), eq(sales.agencyId, session.agencyId)))
+      .where(and(eq(payments.agencyId, session.agencyId), eq(payments.paidOn, date)))
       .orderBy(desc(payments.id)),
   ]);
 
@@ -85,8 +87,8 @@ export default async function DailyStaffReportPage({
             rate: saleItems.ratePerBox,
           })
           .from(saleItems)
-          .innerJoin(products, eq(saleItems.productId, products.id))
-          .where(inArray(saleItems.saleId, saleIds)),
+          .innerJoin(products, and(eq(saleItems.productId, products.id), eq(products.agencyId, session.agencyId)))
+          .where(and(eq(saleItems.agencyId, session.agencyId), inArray(saleItems.saleId, saleIds))),
         db
           .select({
             id: payments.id,
@@ -98,7 +100,7 @@ export default async function DailyStaffReportPage({
             staffId: payments.staffId,
           })
           .from(payments)
-          .where(inArray(payments.saleId, saleIds))
+          .where(and(eq(payments.agencyId, session.agencyId), inArray(payments.saleId, saleIds)))
           .orderBy(asc(payments.paidOn), asc(payments.id)),
       ])
     : [[], []];

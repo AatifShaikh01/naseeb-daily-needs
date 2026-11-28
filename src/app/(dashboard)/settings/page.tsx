@@ -8,11 +8,13 @@ import { StaffList } from "@/components/settings/staff-list";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { BillBrandingForm } from "@/components/settings/bill-branding-form";
 import { StockThresholdForm } from "@/components/settings/stock-threshold-form";
+import { PushNotificationSettings } from "@/components/settings/push-notification-settings";
 import { LoadSheetForm } from "@/components/settings/load-sheet-form";
 import { getBillBranding } from "@/lib/actions/bill-branding";
 import { isLoadSheetEnabled, lowStockThreshold } from "@/lib/config";
 import { db, staff } from "@/db";
 import { getSession } from "@/lib/actions/auth";
+import { isAdminSession } from "@/lib/authorization";
 
 export const metadata = { title: "Settings" };
 
@@ -34,12 +36,12 @@ export default async function SettingsPage({
       isActive: staff.isActive,
     })
     .from(staff)
-    .where(eq(staff.organizationId, session.organizationId))
+    .where(eq(staff.agencyId, session.agencyId))
     .orderBy(desc(staff.id));
   const [billBranding, stockThreshold, loadSheetEnabled] = await Promise.all([
     getBillBranding(),
-    lowStockThreshold(session.organizationId),
-    isLoadSheetEnabled(session.organizationId),
+    lowStockThreshold(session.agencyId),
+    isLoadSheetEnabled(session.agencyId),
   ]);
 
   return (
@@ -79,6 +81,20 @@ export default async function SettingsPage({
           <StockThresholdForm threshold={stockThreshold} />
         </CardContent>
       </Card>
+
+      {isAdminSession(session) && session.accountType !== "developer" ? (
+        <Card className="mt-6">
+          <CardHeader>
+            <CardTitle>App notifications</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Receive new order details and low-stock warnings on this admin device.
+            </p>
+          </CardHeader>
+          <CardContent>
+            <PushNotificationSettings />
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card className="mt-6">
         <CardHeader>

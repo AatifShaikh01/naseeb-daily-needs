@@ -114,6 +114,7 @@ export function PurchaseForm({
       const res = await (editing ? updatePurchaseAction(null, fd) : createPurchaseAction(null, fd));
       if (res?.ok) {
         toast.success(editing ? "Purchase updated" : "Purchase saved");
+        if (res.warning) toast.warning(res.warning);
         router.refresh();
         if (!editing) {
           setRows([{ key: Date.now(), productId: products[0]?.id ?? 0, boxes: 1, rateText: "" }]);

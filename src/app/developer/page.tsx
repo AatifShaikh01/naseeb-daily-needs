@@ -1,9 +1,10 @@
 import { desc, eq } from "drizzle-orm";
 
-import { db, organizations, users } from "@/db";
+import { db, agencies, users } from "@/db";
 import { getSession } from "@/lib/actions/auth";
 import { DeveloperDashboard } from "@/components/developer/developer-dashboard";
 import { DeveloperLogin } from "@/components/developer/developer-login";
+import { todayIST } from "@/lib/dates";
 
 export const metadata = { title: "Developer Console" };
 
@@ -13,18 +14,25 @@ export default async function DeveloperPage() {
     return <DeveloperLogin />;
   }
 
-  const agencies = await db
+  const agencyRows = await db
     .select({
-      id: organizations.id,
-      name: organizations.name,
-      slug: organizations.slug,
-      isActive: organizations.isActive,
-      createdAt: organizations.createdAt,
+      id: agencies.id,
+      name: agencies.name,
+      slug: agencies.slug,
+      isActive: agencies.isActive,
+      createdAt: agencies.createdAt,
+      archivedAt: agencies.archivedAt,
+      planStartedAt: agencies.planStartedAt,
+      planExpiresAt: agencies.planExpiresAt,
+      salePrice: agencies.salePrice,
+      annualMaintenance: agencies.annualMaintenance,
+      purchasesEnabled: agencies.purchasesEnabled,
+      reportsEnabled: agencies.reportsEnabled,
       adminUsername: users.username,
     })
-    .from(organizations)
-    .leftJoin(users, eq(users.organizationId, organizations.id))
-    .orderBy(desc(organizations.id));
+    .from(agencies)
+    .leftJoin(users, eq(users.agencyId, agencies.id))
+    .orderBy(desc(agencies.id));
 
-  return <DeveloperDashboard agencies={agencies} />;
+  return <DeveloperDashboard agencies={agencyRows} today={todayIST()} />;
 }

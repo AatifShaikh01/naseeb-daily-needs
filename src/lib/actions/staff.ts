@@ -31,7 +31,7 @@ export async function addStaffAction(
   }
   try {
     await db.insert(staff).values({
-      organizationId: session.organizationId,
+      agencyId: session.agencyId,
       name,
       staffId,
       phone: phone || null,
@@ -76,7 +76,7 @@ export async function updateStaffAction(
         phone: phone || null,
         ...(pin ? { pinHash: await hashPin(pin), mustChangePin: true } : {}),
       })
-      .where(and(eq(staff.id, id), eq(staff.organizationId, session.organizationId)));
+      .where(and(eq(staff.id, id), eq(staff.agencyId, session.agencyId)));
   } catch (error) {
     if (error instanceof Error && error.message.toLowerCase().includes("staff_staff_id_unique")) {
       return { error: "This Staff ID is already in use." };
@@ -96,7 +96,7 @@ export async function toggleStaffAction(formData: FormData): Promise<void> {
   const active = formData.get("active") === "true";
   if (!Number.isSafeInteger(id) || id <= 0) return;
 
-  await db.update(staff).set({ isActive: !active }).where(and(eq(staff.id, id), eq(staff.organizationId, session.organizationId)));
+  await db.update(staff).set({ isActive: !active }).where(and(eq(staff.id, id), eq(staff.agencyId, session.agencyId)));
   revalidatePath("/settings");
   revalidatePath(`/staff/${id}`);
 }
@@ -107,7 +107,7 @@ export async function removeStaffAction(formData: FormData): Promise<void> {
   const id = Number(formData.get("id") ?? 0);
   if (!Number.isSafeInteger(id) || id <= 0) return;
 
-  await db.update(staff).set({ isActive: false }).where(and(eq(staff.id, id), eq(staff.organizationId, session.organizationId)));
+  await db.update(staff).set({ isActive: false }).where(and(eq(staff.id, id), eq(staff.agencyId, session.agencyId)));
   revalidatePath("/settings");
   revalidatePath(`/staff/${id}`);
 }

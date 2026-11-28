@@ -25,7 +25,7 @@ export type SettingsActionResult = {
 
 async function getSetting(key: string): Promise<string | null> {
   const session = await requireAdmin();
-  const [row] = await db.select().from(settings).where(and(eq(settings.organizationId, session.organizationId), eq(settings.key, key)));
+  const [row] = await db.select().from(settings).where(and(eq(settings.agencyId, session.agencyId), eq(settings.key, key)));
   return row?.value ?? null;
 }
 
@@ -33,7 +33,7 @@ export async function getSettingsAction(): Promise<SettingsActionResult> {
   const session = await requireAdmin();
 
   try {
-    const lowStockLimit = String(await lowStockThreshold(session.organizationId));
+    const lowStockLimit = String(await lowStockThreshold(session.agencyId));
     const businessName = (await getSetting("business_name")) ?? "NASEEB DAILY NEEDS & AGENCIES";
     const businessPhone = (await getSetting("business_phone")) ?? "";
 
@@ -79,11 +79,11 @@ export async function updateSettingAction(
   }
 
   try {
-    const [existing] = await db.select().from(settings).where(and(eq(settings.organizationId, session.organizationId), eq(settings.key, key)));
+    const [existing] = await db.select().from(settings).where(and(eq(settings.agencyId, session.agencyId), eq(settings.key, key)));
     if (existing) {
-      await db.update(settings).set({ value }).where(eq(settings.id, existing.id));
+      await db.update(settings).set({ value }).where(and(eq(settings.id, existing.id), eq(settings.agencyId, session.agencyId)));
     } else {
-      await db.insert(settings).values({ organizationId: session.organizationId, key, value });
+      await db.insert(settings).values({ agencyId: session.agencyId, key, value });
     }
     revalidatePath("/settings");
     revalidatePath("/sales");

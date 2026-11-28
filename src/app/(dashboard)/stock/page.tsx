@@ -13,22 +13,22 @@ export const metadata = { title: "Current Stock" };
 export default async function StockPage() {
   const session = await getSession();
   if (!session) redirect("/login");
-  const threshold = await lowStockThreshold(session.organizationId);
+  const threshold = await lowStockThreshold(session.agencyId);
 
   /* Products (order by id) */
-  const productRows = await db.select().from(products).where(eq(products.organizationId, session.organizationId)).orderBy(asc(products.id));
+  const productRows = await db.select().from(products).where(eq(products.agencyId, session.agencyId)).orderBy(asc(products.id));
 
   /* Balance = total stock in − total sold, per product */
   const [inRows, soldByProduct] = await Promise.all([
     db
       .select({ productId: stockIn.productId, total: sql<string>`coalesce(sum(${stockIn.boxes}),0)` })
       .from(stockIn)
-      .where(eq(stockIn.organizationId, session.organizationId))
+      .where(eq(stockIn.agencyId, session.agencyId))
       .groupBy(stockIn.productId),
     db
       .select({ productId: saleItems.productId, total: sql<string>`coalesce(sum(${saleItems.boxes}),0)` })
       .from(saleItems)
-      .where(eq(saleItems.organizationId, session.organizationId))
+      .where(eq(saleItems.agencyId, session.agencyId))
       .groupBy(saleItems.productId),
   ]);
 

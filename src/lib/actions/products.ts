@@ -37,9 +37,9 @@ export async function saveProductAction(
     await db
       .update(products)
       .set({ name, size, defaultRatePerBox: rateStr, isActive })
-      .where(and(eq(products.id, id), eq(products.organizationId, session.organizationId)));
+      .where(and(eq(products.id, id), eq(products.agencyId, session.agencyId)));
   } else {
-    await db.insert(products).values({ organizationId: session.organizationId, name, size, defaultRatePerBox: rateStr });
+    await db.insert(products).values({ agencyId: session.agencyId, name, size, defaultRatePerBox: rateStr });
   }
 
   revalidatePath("/products");
@@ -53,7 +53,7 @@ export async function deleteProductAction(formData: FormData): Promise<ActionRes
   if (!id) return { error: "Invalid product." };
 
   try {
-    await db.delete(products).where(and(eq(products.id, id), eq(products.organizationId, session.organizationId)));
+    await db.delete(products).where(and(eq(products.id, id), eq(products.agencyId, session.agencyId)));
   } catch {
     return { error: "This product is used in stock or sales and cannot be deleted." };
   }

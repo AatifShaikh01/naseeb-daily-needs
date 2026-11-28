@@ -34,7 +34,7 @@ export async function getBillBranding(): Promise<BillBranding> {
   const rows = await db
     .select({ key: settings.key, value: settings.value })
     .from(settings)
-    .where(and(eq(settings.organizationId, session.organizationId), inArray(settings.key, [...settingKeys])));
+    .where(and(eq(settings.agencyId, session.agencyId), inArray(settings.key, [...settingKeys])));
   const values = new Map(rows.map((row) => [row.key, row.value]));
   const template = values.get("bill_template");
 
@@ -118,9 +118,9 @@ export async function updateBillBrandingAction(
     ];
     await db
       .insert(settings)
-      .values(values.map((item) => ({ ...item, organizationId: session.organizationId })))
+      .values(values.map((item) => ({ ...item, agencyId: session.agencyId })))
       .onConflictDoUpdate({
-        target: [settings.organizationId, settings.key],
+        target: [settings.agencyId, settings.key],
         set: { value: sql`excluded.value` },
       });
 

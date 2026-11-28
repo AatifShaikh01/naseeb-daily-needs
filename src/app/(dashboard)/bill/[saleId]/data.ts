@@ -1,6 +1,6 @@
 "use server";
 
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { db, payments, products, saleItems, sales } from "@/db";
 import { getSession } from "@/lib/actions/auth";
@@ -50,7 +50,7 @@ export async function getBillData(saleId: number): Promise<BillData | null> {
       paymentMode: sales.paymentMode,
     })
     .from(sales)
-    .where(eq(sales.id, saleId));
+    .where(and(eq(sales.id, saleId), eq(sales.agencyId, session.agencyId)));
   if (!sale) return null;
   if (!isSaleRelatedToStaff(sale, session)) return null;
 
@@ -62,7 +62,7 @@ export async function getBillData(saleId: number): Promise<BillData | null> {
       ratePerBox: saleItems.ratePerBox,
     })
     .from(saleItems)
-    .where(eq(saleItems.saleId, saleId))
+    .where(and(eq(saleItems.agencyId, session.agencyId), eq(saleItems.saleId, saleId)))
     .orderBy(asc(saleItems.id)),
     db
       .select({
@@ -73,7 +73,7 @@ export async function getBillData(saleId: number): Promise<BillData | null> {
         note: payments.note,
       })
       .from(payments)
-      .where(eq(payments.saleId, saleId))
+      .where(and(eq(payments.agencyId, session.agencyId), eq(payments.saleId, saleId)))
       .orderBy(asc(payments.paidOn), asc(payments.id)),
     getBillBranding(),
   ]);
@@ -85,7 +85,7 @@ export async function getBillData(saleId: number): Promise<BillData | null> {
     const rows = await db
       .select({ id: products.id, name: products.name, size: products.size })
       .from(products)
-      .where(inArray(products.id, productIds));
+      .where(and(eq(products.agencyId, session.agencyId), inArray(products.id, productIds)));
     productMap = new Map(rows.map((p) => [p.id, { name: p.name, size: p.size }]));
   }
 

@@ -68,7 +68,7 @@ export default async function CustomerProfilePage({
       deliveredBy: sales.deliveredBy,
     })
     .from(sales)
-    .where(and(eq(sales.id, saleId), eq(sales.organizationId, session.organizationId)))
+    .where(and(eq(sales.id, saleId), eq(sales.agencyId, session.agencyId)))
     .limit(1);
   if (!referenceSale) notFound();
   if (
@@ -94,7 +94,7 @@ export default async function CustomerProfilePage({
     .from(sales)
     .where(
       and(
-        eq(sales.organizationId, session.organizationId),
+        eq(sales.agencyId, session.agencyId),
         eq(sql`lower(trim(${sales.customerName}))`, normalizeName(referenceSale.customerName)),
         eq(
           sql`regexp_replace(coalesce(${sales.customerPhone}, ''), '[^0-9]', '', 'g')`,
@@ -119,8 +119,8 @@ export default async function CustomerProfilePage({
         ratePerBox: saleItems.ratePerBox,
       })
       .from(saleItems)
-      .innerJoin(products, eq(saleItems.productId, products.id))
-      .where(and(eq(saleItems.organizationId, session.organizationId), inArray(saleItems.saleId, saleIds))),
+      .innerJoin(products, and(eq(saleItems.productId, products.id), eq(products.agencyId, session.agencyId)))
+      .where(and(eq(saleItems.agencyId, session.agencyId), inArray(saleItems.saleId, saleIds))),
     db
       .select({
         id: payments.id,
@@ -132,10 +132,10 @@ export default async function CustomerProfilePage({
         receivedBy: staff.name,
       })
       .from(payments)
-      .leftJoin(staff, eq(payments.staffId, staff.id))
-      .where(and(eq(payments.organizationId, session.organizationId), inArray(payments.saleId, saleIds)))
+      .leftJoin(staff, and(eq(payments.staffId, staff.id), eq(staff.agencyId, session.agencyId)))
+      .where(and(eq(payments.agencyId, session.agencyId), inArray(payments.saleId, saleIds)))
       .orderBy(asc(payments.paidOn), asc(payments.id)),
-    db.select({ id: staff.id, name: staff.name }).from(staff).where(eq(staff.organizationId, session.organizationId)),
+    db.select({ id: staff.id, name: staff.name }).from(staff).where(eq(staff.agencyId, session.agencyId)),
   ]);
 
   const itemsBySale = new Map<number, typeof itemRows>();

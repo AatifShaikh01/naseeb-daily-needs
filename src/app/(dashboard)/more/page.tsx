@@ -6,6 +6,7 @@ import { ComingSoonCard, PageHeader } from "@/components/layout/page-header";
 import { PwaInstallButton } from "@/components/pwa/pwa-install-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getSession } from "@/lib/actions/auth";
+import { getAgencyModuleAccess } from "@/lib/authorization";
 
 export const metadata = { title: "More" };
 
@@ -75,8 +76,11 @@ const MORE_LINKS = [
 export default async function MorePage() {
   const session = await getSession();
   const isStaff = session?.accountType === "staff" && session.role !== "admin";
+  const moduleAccess = session ? await getAgencyModuleAccess(session.agencyId) : { purchases: false, reports: false };
   const links = MORE_LINKS.filter((link) =>
-    isStaff ? ["/sales", "/customers", "/change-pin"].includes(link.href) : true,
+    (isStaff ? ["/sales", "/customers", "/change-pin"].includes(link.href) : true) &&
+    (moduleAccess.purchases || link.href !== "/purchases") &&
+    (moduleAccess.reports || !["/reports", "/staff/daily"].includes(link.href)),
   );
   return (
     <>

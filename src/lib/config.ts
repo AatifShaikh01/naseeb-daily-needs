@@ -3,11 +3,11 @@ import { and, eq } from "drizzle-orm";
 import { db, settings } from "@/db";
 
 /** Configurable low-stock threshold (boxes); database setting overrides the environment default. */
-export async function lowStockThreshold(organizationId = 1): Promise<number> {
+export async function lowStockThreshold(agencyId = 1): Promise<number> {
   const [row] = await db
     .select({ value: settings.value })
     .from(settings)
-    .where(and(eq(settings.organizationId, organizationId), eq(settings.key, "low_stock_limit")))
+    .where(and(eq(settings.agencyId, agencyId), eq(settings.key, "low_stock_limit")))
     .limit(1);
   const savedValue = Number(row?.value);
   if (Number.isInteger(savedValue) && savedValue >= 1 && savedValue <= 1_000_000) {
@@ -19,11 +19,11 @@ export async function lowStockThreshold(organizationId = 1): Promise<number> {
 }
 
 /** Delivery packet load sheet default on; setting database me false ho to page skip hota hai. */
-export async function isLoadSheetEnabled(organizationId = 1): Promise<boolean> {
+export async function isLoadSheetEnabled(agencyId = 1): Promise<boolean> {
   const [row] = await db
     .select({ value: settings.value })
     .from(settings)
-    .where(and(eq(settings.organizationId, organizationId), eq(settings.key, "delivery_load_sheet")))
+    .where(and(eq(settings.agencyId, agencyId), eq(settings.key, "delivery_load_sheet")))
     .limit(1);
   return row?.value !== "off";
 }

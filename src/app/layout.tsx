@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import { Toaster } from "sonner";
 
 import { ServiceWorkerRegister } from "@/components/pwa/service-worker-register";
+import { PushNotificationRuntime } from "@/components/pwa/push-notification-runtime";
 import { APP_NAME } from "@/lib/navigation";
 
 import "./globals.css";
@@ -46,6 +47,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full">
         {children}
         <ServiceWorkerRegister />
+        <PushNotificationRuntime />
         <Toaster richColors position="top-center" />
       </body>
     </html>

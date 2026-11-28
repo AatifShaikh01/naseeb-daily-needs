@@ -8,6 +8,7 @@ import { LiveDataRefresh } from "@/components/layout/live-data-refresh";
 import { RouteProgress } from "@/components/layout/route-progress";
 import { Sidebar } from "@/components/layout/sidebar";
 import { getSession } from "@/lib/actions/auth";
+import { getAgencyModuleAccess } from "@/lib/authorization";
 
 // Note: Header session ke liye cookies() padhta hai,
 // isliye use Suspense me wrap kiya hai taaki cacheComponents
@@ -20,6 +21,7 @@ import { getSession } from "@/lib/actions/auth";
 export default async function DashboardLayout({ children }: { children: ReactNode }) {
   const session = await getSession();
   if (!session) redirect("/login");
+  const moduleAccess = await getAgencyModuleAccess(session.agencyId);
   const isStaff = session?.accountType === "staff" && session.role !== "admin";
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -41,7 +43,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
         <Header />
       </Suspense>
       <div className="flex w-full flex-1">
-        <Sidebar isStaff={isStaff} />
+        <Sidebar isStaff={isStaff} reportsEnabled={moduleAccess.reports} />
         <main className="min-w-0 flex-1 px-4 py-6 pb-28 md:px-8 md:pb-10">
           <div className="mx-auto w-full max-w-5xl">
             <Suspense

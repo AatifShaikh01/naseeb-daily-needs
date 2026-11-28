@@ -4,7 +4,8 @@ import { and, eq } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { db, organizations, staff, users } from "@/db";
+import { db, agencies, staff, users } from "@/db";
+import { todayIST } from "@/lib/dates";
 import { hashPin, PIN_PATTERN, verifyPin } from "@/lib/pin";
 import { recordAttempt, clearAttempts, isLoginAllowed } from "@/lib/rate-limit";
 import {
@@ -30,6 +31,31 @@ function safeNext(next: string): string {
   return next.startsWith("/") && !next.startsWith("//") ? next : "/";
 }
 
+type AgencyAccessState = "active" | "inactive" | "archived" | "expired" | "missing";
+
+async function getAgencyAccessState(agencyId: number): Promise<AgencyAccessState> {
+  const [agency] = await db
+    .select({
+      isActive: agencies.isActive,
+      archivedAt: agencies.archivedAt,
+      planExpiresAt: agencies.planExpiresAt,
+    })
+    .from(agencies)
+    .where(eq(agencies.id, agencyId))
+    .limit(1);
+  if (!agency) return "missing";
+  if (agency.archivedAt) return "archived";
+  if (!agency.isActive) return "inactive";
+  if (agency.planExpiresAt && agency.planExpiresAt < todayIST()) return "expired";
+  return "active";
+}
+
+function agencyUnavailableMessage(state: AgencyAccessState): string {
+  if (state === "expired") return "Agency plan expire ho gaya hai. Renewal ke liye Developer se contact karein.";
+  if (state === "archived") return "Yeh agency archive hai. Developer se contact karein.";
+  return "Yeh agency currently inactive hai. Developer se contact karein.";
+}
+
 export async function getSession(): Promise<SessionUser | null> {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
@@ -43,33 +69,28 @@ export async function getSession(): Promise<SessionUser | null> {
   }
   if (session.accountType === "owner") {
     const [owner] = await db
-      .select({ organizationId: users.organizationId })
+      .select({ agencyId: users.agencyId })
       .from(users)
       .where(and(eq(users.id, session.uid), eq(users.username, session.username)))
       .limit(1);
-    if (!owner || owner.organizationId !== session.organizationId) return null;
-    const [organization] = await db
-      .select({ isActive: organizations.isActive })
-      .from(organizations)
-      .where(eq(organizations.id, session.organizationId))
-      .limit(1);
-    if (!organization?.isActive) return null;
+    if (!owner || owner.agencyId !== session.agencyId) return null;
+    if ((await getAgencyAccessState(session.agencyId)) !== "active") return null;
   }
   if (session.accountType === "staff") {
     const [staffMember] = await db
       .select({
         staffId: staff.staffId,
-        organizationId: staff.organizationId,
+        agencyId: staff.agencyId,
         role: staff.role,
         isActive: staff.isActive,
         mustChangePin: staff.mustChangePin,
       })
       .from(staff)
-      .where(eq(staff.id, session.uid))
+      .where(and(eq(staff.id, session.uid), eq(staff.agencyId, session.agencyId)))
       .limit(1);
     if (
       !staffMember ||
-      staffMember.organizationId !== session.organizationId ||
+      staffMember.agencyId !== session.agencyId ||
       !staffMember.isActive ||
       staffMember.staffId !== session.username ||
       staffMember.role !== session.role ||
@@ -77,12 +98,7 @@ export async function getSession(): Promise<SessionUser | null> {
     ) {
       return null;
     }
-    const [organization] = await db
-      .select({ isActive: organizations.isActive })
-      .from(organizations)
-      .where(eq(organizations.id, session.organizationId))
-      .limit(1);
-    if (!organization?.isActive) return null;
+    if ((await getAgencyAccessState(session.agencyId)) !== "active") return null;
   }
   return session;
 }
@@ -126,21 +142,15 @@ export async function loginAction(
     if (!staffMember.isActive) {
       return { error: "Staff account deactivate hai. Admin se contact karein." };
     }
-    const [organization] = await db
-      .select({ isActive: organizations.isActive })
-      .from(organizations)
-      .where(eq(organizations.id, staffMember.organizationId))
-      .limit(1);
-    if (!organization?.isActive) {
-      return { error: "Yeh agency currently inactive hai. Developer se contact karein." };
-    }
+    const agencyState = await getAgencyAccessState(staffMember.agencyId);
+    if (agencyState !== "active") return { error: agencyUnavailableMessage(agencyState) };
     if (!(await verifyPin(pin, staffMember.pinHash))) {
       return { error: "Galat PIN. Dobara try karein." };
     }
 
     account = {
       uid: staffMember.id,
-      organizationId: staffMember.organizationId,
+      agencyId: staffMember.agencyId,
       username: staffMember.staffId,
       name: staffMember.name,
       role: staffMember.role,
@@ -158,18 +168,12 @@ export async function loginAction(
     if (!owner || !(await verifyPin(pin, owner.pinHash))) {
       return { error: "Galat username ya PIN. Dobara try karein." };
     }
-    const [organization] = await db
-      .select({ isActive: organizations.isActive })
-      .from(organizations)
-      .where(eq(organizations.id, owner.organizationId))
-      .limit(1);
-    if (!organization?.isActive) {
-      return { error: "Yeh agency currently inactive hai. Developer se contact karein." };
-    }
+    const agencyState = await getAgencyAccessState(owner.agencyId);
+    if (agencyState !== "active") return { error: agencyUnavailableMessage(agencyState) };
 
     account = {
       uid: owner.id,
-      organizationId: owner.organizationId,
+      agencyId: owner.agencyId,
       username: owner.username,
       name: owner.name,
       role: "owner",
@@ -223,7 +227,7 @@ export async function changePinAction(
     const [staffMember] = await db
       .select()
       .from(staff)
-      .where(and(eq(staff.id, session.uid), eq(staff.staffId, session.username)))
+      .where(and(eq(staff.id, session.uid), eq(staff.agencyId, session.agencyId), eq(staff.staffId, session.username)))
       .limit(1);
     if (!staffMember || !staffMember.isActive || !staffMember.pinHash) redirect("/login");
     if (!(await verifyPin(oldPin, staffMember.pinHash))) {
@@ -233,10 +237,10 @@ export async function changePinAction(
     await db
       .update(staff)
       .set({ pinHash: await hashPin(newPin), mustChangePin: false })
-      .where(eq(staff.id, staffMember.id));
+      .where(and(eq(staff.id, staffMember.id), eq(staff.agencyId, session.agencyId)));
     refreshedSession = {
       uid: staffMember.id,
-      organizationId: staffMember.organizationId,
+      agencyId: staffMember.agencyId,
       username: staffMember.staffId,
       name: staffMember.name,
       role: staffMember.role,
@@ -260,7 +264,7 @@ export async function changePinAction(
       .where(eq(users.id, user.id));
     refreshedSession = {
       uid: user.id,
-      organizationId: user.organizationId,
+      agencyId: user.agencyId,
       username: user.username,
       name: user.name,
       role: session.role,

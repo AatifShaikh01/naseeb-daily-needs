@@ -1,21 +1,19 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { PurchasesClient } from "@/components/purchase/purchases-client";
 import { SupplierForm } from "@/components/purchase/supplier-form";
 import { db, products, purchaseItems, purchases, supplierPayments, suppliers } from "@/db";
 import { todayIST } from "@/lib/dates";
-import { getSession } from "@/lib/actions/auth";
-import { redirect } from "next/navigation";
+import { requireAgencyModule } from "@/lib/authorization";
 
 export const metadata = { title: "Purchases" };
 
 export default async function PurchasesPage() {
-  const session = await getSession();
-  if (!session) redirect("/login");
+  const session = await requireAgencyModule("purchases");
   const [productRows, supplierRows, purchRows, itemRows, payRows] = await Promise.all([
-    db.select({ id: products.id, name: products.name, size: products.size }).from(products).where(eq(products.organizationId, session.organizationId)).orderBy(asc(products.id)),
-    db.select({ id: suppliers.id, name: suppliers.name, phone: suppliers.phone }).from(suppliers).where(eq(suppliers.organizationId, session.organizationId)).orderBy(asc(suppliers.id)),
+    db.select({ id: products.id, name: products.name, size: products.size }).from(products).where(eq(products.agencyId, session.agencyId)).orderBy(asc(products.id)),
+    db.select({ id: suppliers.id, name: suppliers.name, phone: suppliers.phone }).from(suppliers).where(eq(suppliers.agencyId, session.agencyId)).orderBy(asc(suppliers.id)),
     db
       .select({
         id: purchases.id,
@@ -27,7 +25,7 @@ export default async function PurchasesPage() {
         note: purchases.note,
       })
       .from(purchases)
-      .where(eq(purchases.organizationId, session.organizationId))
+      .where(eq(purchases.agencyId, session.agencyId))
       .orderBy(desc(purchases.entryDate), desc(purchases.id)),
     db
       .select({
@@ -39,8 +37,8 @@ export default async function PurchasesPage() {
         ratePerBox: purchaseItems.ratePerBox,
       })
       .from(purchaseItems)
-      .innerJoin(products, eq(purchaseItems.productId, products.id))
-      .where(eq(purchaseItems.organizationId, session.organizationId)),
+      .innerJoin(products, and(eq(purchaseItems.productId, products.id), eq(products.agencyId, session.agencyId)))
+      .where(eq(purchaseItems.agencyId, session.agencyId)),
     db
       .select({
         id: supplierPayments.id,
@@ -52,7 +50,7 @@ export default async function PurchasesPage() {
         note: supplierPayments.note,
       })
       .from(supplierPayments)
-      .where(eq(supplierPayments.organizationId, session.organizationId))
+      .where(eq(supplierPayments.agencyId, session.agencyId))
       .orderBy(asc(supplierPayments.paidOn), asc(supplierPayments.id)),
   ]);
 

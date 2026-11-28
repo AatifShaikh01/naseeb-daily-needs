@@ -51,3 +51,42 @@ self.addEventListener("fetch", (event) => {
     })(),
   );
 });
+
+self.addEventListener("push", (event) => {
+  if (!event.data) return;
+  const payload = event.data.json();
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const visibleClient = windows.find((client) => client.visibilityState === "visible");
+      if (visibleClient) visibleClient.postMessage({ type: "APP_PUSH_RECEIVED" });
+      await self.registration.showNotification(payload.title || "Agency update", {
+        body: payload.body || "You have a new update.",
+        icon: "/icon-192.png",
+        badge: "/icon-192.png",
+        tag: payload.tag || "agency-update",
+        data: { url: payload.url || "/" },
+        vibrate: [120, 80, 120],
+        silent: Boolean(visibleClient),
+      });
+    })(),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const targetUrl = new URL(event.notification.data?.url || "/", self.location.origin).href;
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const client of windows) {
+        if (client.url.startsWith(self.location.origin) && "focus" in client) {
+          await client.focus();
+          if ("navigate" in client) await client.navigate(targetUrl);
+          return;
+        }
+      }
+      await self.clients.openWindow(targetUrl);
+    })(),
+  );
+});

@@ -13,8 +13,8 @@ export function ServiceWorkerRegister() {
       return;
     }
 
-    navigator.serviceWorker.register("/sw.js").catch(() => {
-      // SW optional hai — installability ke liye best-effort.
+    navigator.serviceWorker.register("/sw.js").catch((error: unknown) => {
+      console.error("Service worker registration failed.", error);
     });
   }, []);
 

@@ -51,6 +51,16 @@ AUTH_SECRET="some-long-random-string"
 > Local dev ke liye Docker Postgres bhi chalega:
 > `docker run -d --name naseeb-pg -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=naseeb -p 5433:5432 postgres:15`
 
+### Web Push notifications
+
+Generate a VAPID public/private key pair with `npx web-push generate-vapid-keys`, then set:
+
+- `NEXT_PUBLIC_VAPID_PUBLIC_KEY` — public key; available to the browser build
+- `VAPID_PRIVATE_KEY` — private key; keep secret and set only on the server
+- `VAPID_SUBJECT` — contact URI, for example `mailto:admin@yourdomain.com`
+
+Set all three in local `.env.local` and in the production host's environment variables, then rebuild/redeploy. Agency admins can enable notifications per device from Settings. Orders and low-stock threshold crossings are sent only to that agency's subscribed admin devices.
+
 ### 5. Database migrate + seed
 
 ```bash

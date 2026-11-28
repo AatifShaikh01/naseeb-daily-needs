@@ -61,7 +61,7 @@ export default async function PendingPage() {
     .from(sales)
     .where(
       and(
-        eq(sales.organizationId, session.organizationId),
+        eq(sales.agencyId, session.agencyId),
         sql`(${sales.totalAmount} - ${sales.paidAmount}) > 0.005`,
         isStaffSession(session)
           ? or(eq(sales.staffId, session.uid), eq(sales.deliveredBy, session.uid))
@@ -80,15 +80,15 @@ export default async function PendingPage() {
       sql`, `,
     );
     [itemRows, payRows] = await Promise.all([
-      db.select().from(saleItems).where(and(eq(saleItems.organizationId, session.organizationId), sql`${saleItems.saleId} in (${ids})`)),
-      db.select().from(payments).where(and(eq(payments.organizationId, session.organizationId), sql`${payments.saleId} in (${ids})`)).orderBy(asc(payments.paidOn), asc(payments.id)),
+      db.select().from(saleItems).where(and(eq(saleItems.agencyId, session.agencyId), sql`${saleItems.saleId} in (${ids})`)),
+      db.select().from(payments).where(and(eq(payments.agencyId, session.agencyId), sql`${payments.saleId} in (${ids})`)).orderBy(asc(payments.paidOn), asc(payments.id)),
     ]);
   }
 
   // Staff + product naam ke liye — sirf zaroori rows
   const [staffRows, prodRows] = await Promise.all([
-    db.select({ id: staff.id, name: staff.name }).from(staff).where(eq(staff.organizationId, session.organizationId)),
-    db.select().from(products).where(eq(products.organizationId, session.organizationId)),
+    db.select({ id: staff.id, name: staff.name }).from(staff).where(eq(staff.agencyId, session.agencyId)),
+    db.select().from(products).where(eq(products.agencyId, session.agencyId)),
   ]);
 
   const staffMap = new Map(staffRows.map((s) => [s.id, s.name]));

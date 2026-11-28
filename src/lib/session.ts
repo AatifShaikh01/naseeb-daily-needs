@@ -5,7 +5,7 @@ export const SESSION_MAX_AGE = 60 * 60 * 24 * 7; // 7 din
 
 export type SessionUser = {
   uid: number;
-  organizationId: number;
+  agencyId: number;
   username: string;
   name: string;
   role: string;
@@ -26,7 +26,7 @@ function secretKey(): Uint8Array {
 export async function createSessionToken(user: SessionUser): Promise<string> {
   return new SignJWT({
     username: user.username,
-    organizationId: user.organizationId,
+    agencyId: user.agencyId,
     name: user.name,
     role: user.role,
     accountType: user.accountType,
@@ -47,7 +47,7 @@ export async function verifySessionToken(
     if (!payload.sub) return null;
     return {
       uid: Number(payload.sub),
-      organizationId: Number(payload.organizationId ?? payload.orgId ?? 1),
+      agencyId: Number(payload.agencyId ?? payload.organizationId ?? payload.orgId ?? 1),
       username: String(payload.username ?? ""),
       name: String(payload.name ?? ""),
       role: String(payload.role ?? "staff"),

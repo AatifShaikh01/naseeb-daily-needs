@@ -49,7 +49,7 @@ async function DashboardContent() {
   await connection();
   const session = await getSession();
   if (!session) redirect("/login");
-  if (isStaffSession(session)) return <StaffDashboard staffId={session.uid} staffName={session.name} />;
+  if (isStaffSession(session)) return <StaffDashboard agencyId={session.agencyId} staffId={session.uid} staffName={session.name} />;
 
   const today = todayIST();
   const [summary, activity, productStock, salesData, prev7Total, staffDelivery, topPending] =
@@ -277,26 +277,26 @@ async function DashboardContent() {
   );
 }
 
-async function StaffDashboard({ staffId, staffName }: { staffId: number; staffName: string }) {
+async function StaffDashboard({ agencyId, staffId, staffName }: { agencyId: number; staffId: number; staffName: string }) {
   const today = todayIST();
   const monthStart = `${today.slice(0, 7)}-01`;
-  const scope = or(eq(sales.staffId, staffId), eq(sales.deliveredBy, staffId));
+  const scope = and(eq(sales.agencyId, agencyId), or(eq(sales.staffId, staffId), eq(sales.deliveredBy, staffId)));
   const [createdToday, createdThisMonth, pendingRows, collectedToday, collectedMonth, recentSales] =
     await Promise.all([
       db
         .select({
-          count: sql<number>`count(*) filter (where exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id}))`,
+          count: sql<number>`count(*) filter (where exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id} and ${saleItems.agencyId} = ${agencyId}))`,
           amount: sql<string>`coalesce(sum(${sales.totalAmount}), 0)`,
         })
         .from(sales)
-        .where(and(eq(sales.staffId, staffId), eq(sales.saleDate, today))),
+        .where(and(eq(sales.agencyId, agencyId), eq(sales.staffId, staffId), eq(sales.saleDate, today))),
       db
         .select({
-          count: sql<number>`count(*) filter (where exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id}))`,
+          count: sql<number>`count(*) filter (where exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id} and ${saleItems.agencyId} = ${agencyId}))`,
           amount: sql<string>`coalesce(sum(${sales.totalAmount}), 0)`,
         })
         .from(sales)
-        .where(and(eq(sales.staffId, staffId), gte(sales.saleDate, monthStart), lte(sales.saleDate, today))),
+        .where(and(eq(sales.agencyId, agencyId), eq(sales.staffId, staffId), gte(sales.saleDate, monthStart), lte(sales.saleDate, today))),
       db
         .select({
           amount: sql<string>`coalesce(sum(${sales.totalAmount} - ${sales.paidAmount}), 0)`,
@@ -306,11 +306,11 @@ async function StaffDashboard({ staffId, staffName }: { staffId: number; staffNa
       db
         .select({ amount: sql<string>`coalesce(sum(${payments.amount}), 0)` })
         .from(payments)
-        .where(and(eq(payments.staffId, staffId), eq(payments.paidOn, today))),
+        .where(and(eq(payments.agencyId, agencyId), eq(payments.staffId, staffId), eq(payments.paidOn, today))),
       db
         .select({ amount: sql<string>`coalesce(sum(${payments.amount}), 0)` })
         .from(payments)
-        .where(and(eq(payments.staffId, staffId), gte(payments.paidOn, monthStart), lte(payments.paidOn, today))),
+        .where(and(eq(payments.agencyId, agencyId), eq(payments.staffId, staffId), gte(payments.paidOn, monthStart), lte(payments.paidOn, today))),
       db
         .select({
           id: sales.id,
@@ -319,7 +319,7 @@ async function StaffDashboard({ staffId, staffName }: { staffId: number; staffNa
           totalAmount: sales.totalAmount,
           paidAmount: sales.paidAmount,
           paymentStatus: sales.paymentStatus,
-          hasItems: sql<boolean>`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id})`,
+          hasItems: sql<boolean>`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id} and ${saleItems.agencyId} = ${agencyId})`,
         })
         .from(sales)
         .where(scope)

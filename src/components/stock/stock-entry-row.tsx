@@ -41,6 +41,7 @@ export function StockEntryRow({
       const res = await deleteStockEntryAction(fd);
       if (res?.ok) {
         toast.success("Entry deleted");
+        if (res.warning) toast.warning(res.warning);
         router.refresh();
       } else {
         toast.error(res?.error ?? "Could not delete entry");
@@ -132,6 +133,7 @@ function EditStockDialog({
       const res = await updateStockEntryAction(null, fd);
       if (res?.ok) {
         toast.success("Entry updated");
+        if (res.warning) toast.warning(res.warning);
         onSaved();
       } else {
         toast.error(res?.error ?? "Could not update entry");

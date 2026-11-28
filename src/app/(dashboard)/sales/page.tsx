@@ -35,17 +35,17 @@ export default async function SalesPage({
 
   /* Staff + products (for name lookups + edit form) */
   const [staffRows, productRows, inRows, soldByProduct] = await Promise.all([
-    db.select({ id: staff.id, name: staff.name }).from(staff).where(eq(staff.organizationId, session.organizationId)).orderBy(asc(staff.id)),
-    db.select().from(products).where(eq(products.organizationId, session.organizationId)).orderBy(asc(products.id)),
+    db.select({ id: staff.id, name: staff.name }).from(staff).where(eq(staff.agencyId, session.agencyId)).orderBy(asc(staff.id)),
+    db.select().from(products).where(eq(products.agencyId, session.agencyId)).orderBy(asc(products.id)),
     db
       .select({ productId: stockIn.productId, total: sql<string>`coalesce(sum(${stockIn.boxes}),0)` })
       .from(stockIn)
-      .where(eq(stockIn.organizationId, session.organizationId))
+      .where(eq(stockIn.agencyId, session.agencyId))
       .groupBy(stockIn.productId),
     db
       .select({ productId: saleItems.productId, total: sql<string>`coalesce(sum(${saleItems.boxes}),0)` })
       .from(saleItems)
-      .where(eq(saleItems.organizationId, session.organizationId))
+      .where(eq(saleItems.agencyId, session.agencyId))
       .groupBy(saleItems.productId),
   ]);
 
@@ -64,7 +64,7 @@ export default async function SalesPage({
   const editStaff = staffRows.map((s) => ({ id: s.id, name: s.name }));
 
   /* Build filter conditions */
-  const conds = [eq(sales.organizationId, session.organizationId)];
+  const conds = [eq(sales.agencyId, session.agencyId)];
   if (params.date) conds.push(eq(sales.saleDate, params.date));
   if (params.q?.trim()) conds.push(ilike(sales.customerName, `%${params.q.trim()}%`));
   if (params.staff) conds.push(eq(sales.deliveredBy, Number(params.staff)));
@@ -72,7 +72,7 @@ export default async function SalesPage({
     conds.push(
       and(
         eq(sales.paymentStatus, params.status),
-        sql`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id})`,
+        sql`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id} and ${saleItems.agencyId} = ${session.agencyId})`,
       )!,
     );
   if (params.approval === "pending" || params.approval === "approved" || params.approval === "declined")
@@ -110,11 +110,11 @@ export default async function SalesPage({
       db
         .select()
         .from(saleItems)
-        .where(sql`${saleItems.saleId} in (${sql.join(saleIds.map((id) => sql`${id}`), sql`, `)})`),
+        .where(and(eq(saleItems.agencyId, session.agencyId), sql`${saleItems.saleId} in (${sql.join(saleIds.map((id) => sql`${id}`), sql`, `)})`)),
       db
         .select()
         .from(payments)
-        .where(sql`${payments.saleId} in (${sql.join(saleIds.map((id) => sql`${id}`), sql`, `)})`)
+        .where(and(eq(payments.agencyId, session.agencyId), sql`${payments.saleId} in (${sql.join(saleIds.map((id) => sql`${id}`), sql`, `)})`))
         .orderBy(desc(payments.paidOn)),
     ]);
     itemRows = it;
@@ -152,7 +152,7 @@ export default async function SalesPage({
 
   const hasFilter = Boolean(params.date || params.q || params.staff || params.status || params.approval);
   const [branding, loadSheetEnabled] = canEdit
-    ? await Promise.all([getBillBranding(),     isLoadSheetEnabled(session.organizationId)])
+    ? await Promise.all([getBillBranding(),     isLoadSheetEnabled(session.agencyId)])
     : [null, false];
   const packetSales = branding
     ? cards.map((sale) => ({

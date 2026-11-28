@@ -19,21 +19,21 @@ export default async function SalePage() {
   if (!session) redirect("/login");
 
   const [productRows, staffRows, inRows, soldByProduct] = await Promise.all([
-    db.select().from(products).where(and(eq(products.organizationId, session.organizationId), sql`${products.isActive}`)).orderBy(asc(products.id)),
+    db.select().from(products).where(and(eq(products.agencyId, session.agencyId), sql`${products.isActive}`)).orderBy(asc(products.id)),
     db
       .select({ id: staff.id, name: staff.name })
       .from(staff)
-      .where(and(eq(staff.organizationId, session.organizationId), sql`${staff.isActive}`))
+      .where(and(eq(staff.agencyId, session.agencyId), sql`${staff.isActive}`))
       .orderBy(asc(staff.id)),
     db
       .select({ productId: stockIn.productId, total: sql<string>`coalesce(sum(${stockIn.boxes}),0)` })
       .from(stockIn)
-      .where(eq(stockIn.organizationId, session.organizationId))
+      .where(eq(stockIn.agencyId, session.agencyId))
       .groupBy(stockIn.productId),
     db
       .select({ productId: saleItems.productId, total: sql<string>`coalesce(sum(${saleItems.boxes}),0)` })
       .from(saleItems)
-      .where(eq(saleItems.organizationId, session.organizationId))
+      .where(eq(saleItems.agencyId, session.agencyId))
       .groupBy(saleItems.productId),
   ]);
 

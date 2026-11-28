@@ -20,7 +20,7 @@ export default async function ProductsPage({
   if (!session) redirect("/login");
   const { edit } = await searchParams;
 
-  const rows = await db.select().from(products).where(eq(products.organizationId, session.organizationId)).orderBy(desc(products.id));
+  const rows = await db.select().from(products).where(eq(products.agencyId, session.agencyId)).orderBy(desc(products.id));
   const editing = edit ? rows.find((p) => p.id === Number(edit)) : undefined;
 
   return (

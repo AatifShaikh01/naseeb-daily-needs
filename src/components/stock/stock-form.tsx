@@ -49,6 +49,7 @@ export function StockForm({
       const res = await createStockEntriesAction(null, fd);
       if (res?.ok) {
         toast.success(`Stock in saved (${valid.length} product${valid.length > 1 ? "s" : ""})`);
+        if (res.warning) toast.warning(res.warning);
         router.refresh();
         setRows([{ key: Date.now(), productId: products[0]?.id ?? 0, boxes: 1, expiryDate: "" }]);
         setNextKey((k) => k + 1);

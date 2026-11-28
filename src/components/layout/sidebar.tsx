@@ -7,7 +7,13 @@ import { SIDEBAR_ITEMS } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 /** Desktop ke liye left sidebar — mobile pe hidden (niche bottom nav). */
-export function Sidebar({ isStaff = false }: { isStaff?: boolean }) {
+export function Sidebar({
+  isStaff = false,
+  reportsEnabled = true,
+}: {
+  isStaff?: boolean;
+  reportsEnabled?: boolean;
+}) {
   const pathname = usePathname();
 
   return (
@@ -20,7 +26,7 @@ export function Sidebar({ isStaff = false }: { isStaff?: boolean }) {
           isStaff
             ? ["/", "/stock", "/sale", "/sales", "/pending", "/more"].includes(item.href)
             : true,
-        ).map((item) => {
+        ).filter((item) => reportsEnabled || item.href !== "/reports").map((item) => {
           const isActive =
             item.href === "/"
               ? pathname === item.href

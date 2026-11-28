@@ -5,13 +5,14 @@ import { todayIST } from "@/lib/dates";
 import { ReportCsvExport, MonthlyPdfExport, DailyPdfExport } from "@/components/reports/report-export";
 import { ProfitCard } from "@/components/reports/profit-card";
 
-import type { MonthlyProfit } from "@/lib/analytics";
+import { requireAgencyModule } from "@/lib/authorization";
 
 export default async function ReportsPage({
   searchParams,
 }: {
   searchParams: Promise<{ date?: string; month?: string }>;
 }) {
+  await requireAgencyModule("reports");
   const params = await searchParams;
 
   const defaultDate = todayIST();

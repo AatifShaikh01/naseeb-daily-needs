@@ -26,7 +26,7 @@ export default async function StaffProfilePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ month?: string }>;
 }) {
-  await requireAdmin();
+  const session = await requireAdmin();
   const [{ id: rawId }, query] = await Promise.all([params, searchParams]);
   const staffId = Number(rawId);
   if (!Number.isSafeInteger(staffId) || staffId <= 0) notFound();
@@ -40,7 +40,7 @@ export default async function StaffProfilePage({
       isActive: staff.isActive,
     })
     .from(staff)
-    .where(eq(staff.id, staffId))
+    .where(and(eq(staff.id, staffId), eq(staff.agencyId, session.agencyId)))
     .limit(1);
   if (!member) notFound();
 
@@ -48,7 +48,10 @@ export default async function StaffProfilePage({
   const monthStart = `${month}-01`;
   const [yearText, monthText] = month.split("-");
   const monthEnd = new Date(Number(yearText), Number(monthText), 0).toISOString().slice(0, 10);
-  const relatedSaleFilter = or(eq(sales.staffId, staffId), eq(sales.deliveredBy, staffId));
+  const relatedSaleFilter = and(
+    eq(sales.agencyId, session.agencyId),
+    or(eq(sales.staffId, staffId), eq(sales.deliveredBy, staffId)),
+  );
 
   const [salesMade, deliveries, openSales, collectionTotals, recentSales, collectionRows] = await Promise.all([
     db
@@ -62,9 +65,10 @@ export default async function StaffProfilePage({
       .from(sales)
       .where(and(
         eq(sales.staffId, staffId),
+        eq(sales.agencyId, session.agencyId),
         gte(sales.saleDate, monthStart),
         lte(sales.saleDate, monthEnd),
-        sql`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id})`,
+        sql`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id} and ${saleItems.agencyId} = ${session.agencyId})`,
       ))
       .orderBy(desc(sales.saleDate), desc(sales.id)),
     db
@@ -73,12 +77,13 @@ export default async function StaffProfilePage({
         boxes: sql<number>`coalesce(sum(${saleItems.boxes}), 0)`,
       })
       .from(sales)
-      .leftJoin(saleItems, eq(saleItems.saleId, sales.id))
+      .leftJoin(saleItems, and(eq(saleItems.saleId, sales.id), eq(saleItems.agencyId, session.agencyId)))
       .where(and(
         eq(sales.deliveredBy, staffId),
+        eq(sales.agencyId, session.agencyId),
         gte(sales.saleDate, monthStart),
         lte(sales.saleDate, monthEnd),
-        sql`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id})`,
+        sql`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id} and ${saleItems.agencyId} = ${session.agencyId})`,
       ))
       .groupBy(sales.id),
     db
@@ -94,7 +99,7 @@ export default async function StaffProfilePage({
         paymentCount: count(payments.id),
       })
       .from(payments)
-      .where(and(eq(payments.staffId, staffId), gte(payments.paidOn, monthStart), lte(payments.paidOn, monthEnd))),
+      .where(and(eq(payments.agencyId, session.agencyId), eq(payments.staffId, staffId), gte(payments.paidOn, monthStart), lte(payments.paidOn, monthEnd))),
     db
       .select({
         id: sales.id,
@@ -103,10 +108,10 @@ export default async function StaffProfilePage({
         totalAmount: sales.totalAmount,
         paidAmount: sales.paidAmount,
         paymentStatus: sales.paymentStatus,
-        hasItems: sql<boolean>`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id})`,
+        hasItems: sql<boolean>`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id} and ${saleItems.agencyId} = ${session.agencyId})`,
       })
       .from(sales)
-      .where(eq(sales.staffId, staffId))
+      .where(and(eq(sales.agencyId, session.agencyId), eq(sales.staffId, staffId)))
       .orderBy(desc(sales.saleDate), desc(sales.id))
       .limit(100),
     db
@@ -119,8 +124,8 @@ export default async function StaffProfilePage({
         customerName: sales.customerName,
       })
       .from(payments)
-      .innerJoin(sales, eq(payments.saleId, sales.id))
-      .where(and(eq(payments.staffId, staffId), gte(payments.paidOn, monthStart), lte(payments.paidOn, monthEnd)))
+      .innerJoin(sales, and(eq(payments.saleId, sales.id), eq(sales.agencyId, session.agencyId)))
+      .where(and(eq(payments.agencyId, session.agencyId), eq(payments.staffId, staffId), gte(payments.paidOn, monthStart), lte(payments.paidOn, monthEnd)))
       .orderBy(desc(payments.paidOn), desc(payments.id)),
   ]);
 

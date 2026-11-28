@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, asc, gte, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
 import { ArrowRight, UserRound } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -15,7 +15,7 @@ const money = (amount: number) =>
   `₹${amount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
 export default async function StaffSalesPage() {
-  await requireAdmin();
+  const session = await requireAdmin();
 
   const month = todayIST().slice(0, 7);
   const monthStart = `${month}-01`;
@@ -32,15 +32,16 @@ export default async function StaffSalesPage() {
         isActive: staff.isActive,
       })
       .from(staff)
+      .where(eq(staff.agencyId, session.agencyId))
       .orderBy(asc(staff.name)),
     db
       .select({
         staffId: sales.staffId,
-        billCount: sql<number>`count(*) filter (where exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id}))`,
+        billCount: sql<number>`count(*) filter (where exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id} and ${saleItems.agencyId} = ${session.agencyId}))`,
         totalAmount: sql<string>`coalesce(sum(${sales.totalAmount}), 0)`,
       })
       .from(sales)
-      .where(and(gte(sales.saleDate, monthStart), lte(sales.saleDate, monthEnd)))
+      .where(and(eq(sales.agencyId, session.agencyId), gte(sales.saleDate, monthStart), lte(sales.saleDate, monthEnd)))
       .groupBy(sales.staffId),
   ]);
 

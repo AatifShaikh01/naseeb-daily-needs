@@ -33,7 +33,7 @@ export default async function CustomersPage() {
     .from(sales)
     .where(
       and(
-        eq(sales.organizationId, session.organizationId),
+        eq(sales.agencyId, session.agencyId),
         isStaffSession(session)
         ? or(eq(sales.staffId, session.uid), eq(sales.deliveredBy, session.uid))
         : undefined,

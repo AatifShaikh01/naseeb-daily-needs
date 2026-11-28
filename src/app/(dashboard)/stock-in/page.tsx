@@ -26,18 +26,18 @@ export default async function StockInPage({
   const today = todayIST();
   const tab = params.tab === "today" ? "today" : "history";
 
-  const productRows = await db.select().from(products).where(eq(products.organizationId, session.organizationId)).orderBy(asc(products.id));
+  const productRows = await db.select().from(products).where(eq(products.agencyId, session.agencyId)).orderBy(asc(products.id));
   const productOpts = productRows.map((p) => ({ id: p.id, name: p.name, size: p.size }));
 
   const todayEntries = await db
     .select()
     .from(stockIn)
-    .where(and(eq(stockIn.organizationId, session.organizationId), eq(stockIn.entryDate, today)))
+    .where(and(eq(stockIn.agencyId, session.agencyId), eq(stockIn.entryDate, today)))
     .orderBy(desc(stockIn.id));
 
   const from = params.from ?? "";
   const to = params.to ?? "";
-  const conditions = [eq(stockIn.organizationId, session.organizationId)];
+  const conditions = [eq(stockIn.agencyId, session.agencyId)];
   if (from) conditions.push(gte(stockIn.entryDate, from));
   if (to) conditions.push(lte(stockIn.entryDate, to));
   const historyEntries =

@@ -144,6 +144,7 @@ function SaleFormFields({
     if (!state) return;
     if (state.ok) {
       toast.success(editing ? "Sale updated" : "Sale saved");
+      if (state.warning) toast.warning(state.warning);
       router.refresh();
       if (editing) {
         onSaved?.();
