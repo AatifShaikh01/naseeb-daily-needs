@@ -35,7 +35,9 @@ export async function developerLoginAction(
   const configuredPin = process.env.DEVELOPER_PIN?.trim();
 
   if (!configuredUsername || !configuredPin) {
-    return { error: "Developer credentials .env.local me configure nahi hain." };
+    return {
+      error: "Developer credentials hosting environment me configure nahi hain. DEVELOPER_USERNAME aur DEVELOPER_PIN add karke redeploy karein.",
+    };
   }
   if (username !== configuredUsername || pin !== configuredPin) {
     return { error: "Developer username ya PIN galat hai." };
