@@ -320,12 +320,12 @@ export async function getDailyReport(date: string): Promise<DailyReport> {
         amount: sql<string>`coalesce(sum(${sales.totalAmount}),0)`,
       })
       .from(sales)
-      .where(and(eq(sales.agencyId, agencyId), eq(saleItems.agencyId, agencyId), eq(sales.saleDate, date))),
+      .where(and(eq(sales.agencyId, agencyId), eq(sales.saleDate, date))),
     db
       .select({ boxes: sql<string>`coalesce(sum(${saleItems.boxes}),0)` })
       .from(saleItems)
       .innerJoin(sales, eq(saleItems.saleId, sales.id))
-      .where(and(eq(sales.agencyId, agencyId), eq(sales.saleDate, date))),
+      .where(and(eq(saleItems.agencyId, agencyId), eq(sales.agencyId, agencyId), eq(sales.saleDate, date))),
     db
       .select({ total: sql<string>`coalesce(sum(${payments.amount}),0)` })
       .from(payments)

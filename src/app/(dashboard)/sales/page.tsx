@@ -191,7 +191,6 @@ export default async function SalesPage({
           <div className="space-y-1">
             <label htmlFor="q" className="text-xs font-medium text-muted-foreground">Customer</label>
             <LiveFormSearch
-              key={params.q ?? ""}
               initialValue={params.q ?? ""}
               name="q"
               placeholder="Search name"
