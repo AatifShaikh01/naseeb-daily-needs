@@ -9,6 +9,7 @@ export type PushMessage = {
   body: string;
   url: string;
   tag: string;
+  actions?: { action: string; title: string; url: string }[];
 };
 
 export type PushDeliveryResult = {

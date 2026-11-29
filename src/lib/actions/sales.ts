@@ -189,9 +189,10 @@ export async function createSaleAction(
       ? [
           sendAgencyPush(session.agencyId, {
             title: "New order received",
-            body: `#${row.id} · ${customerName} · ${items.reduce((sum, item) => sum + item.boxes, 0)} boxes · ₹${totalRounded.toLocaleString("en-IN")} · Added by ${session.name}`,
+            body: `#${row.id} · ${customerName} · ${items.reduce((sum, item) => sum + item.boxes, 0)} boxes · ₹${totalRounded.toLocaleString("en-IN")}\nAdded by ${session.name}`,
             url: `/customers/${row.id}`,
             tag: `new-order-${session.agencyId}-${row.id}`,
+            actions: [{ action: "open-sales", title: "New Order", url: "/sales" }],
           }),
         ]
       : []),

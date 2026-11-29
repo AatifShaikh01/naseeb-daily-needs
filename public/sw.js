@@ -59,13 +59,28 @@ self.addEventListener("push", (event) => {
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       const visibleClient = windows.find((client) => client.visibilityState === "visible");
-      if (visibleClient) visibleClient.postMessage({ type: "APP_PUSH_RECEIVED" });
+      if (visibleClient) {
+        visibleClient.postMessage({ type: "APP_PUSH_RECEIVED", payload });
+        return;
+      }
+      const actions = Array.isArray(payload.actions)
+        ? payload.actions
+            .filter((action) => action && typeof action.action === "string" && typeof action.title === "string")
+            .slice(0, 2)
+        : [];
+      const actionUrls = Object.fromEntries(
+        actions
+          .filter((action) => typeof action.url === "string" && action.url.startsWith("/") && !action.url.startsWith("//"))
+          .map((action) => [action.action, action.url]),
+      );
       await self.registration.showNotification(payload.title || "Agency update", {
         body: payload.body || "You have a new update.",
         icon: "/icon-192.png",
         badge: "/icon-192.png",
         tag: payload.tag || "agency-update",
-        data: { url: payload.url || "/" },
+        timestamp: Date.now(),
+        actions: actions.map(({ action, title }) => ({ action, title })),
+        data: { url: payload.url || "/", actionUrls },
         vibrate: [120, 80, 120],
         silent: Boolean(visibleClient),
       });
@@ -75,7 +90,8 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = new URL(event.notification.data?.url || "/", self.location.origin).href;
+  const actionUrl = event.notification.data?.actionUrls?.[event.action];
+  const targetUrl = new URL(actionUrl || event.notification.data?.url || "/", self.location.origin).href;
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
