@@ -1,4 +1,4 @@
-import { CalendarDays, ContactRound, FileText, KeyRound, Landmark, MoreHorizontal, Package, PackagePlus, Receipt, Settings, UsersRound } from "lucide-react";
+import { CalendarDays, ChartColumn, ContactRound, FileText, KeyRound, Landmark, MoreHorizontal, Package, PackagePlus, Receipt, Settings, UsersRound } from "lucide-react";
 import Link from "next/link";
 
 import { logoutAction } from "@/lib/actions/auth";
@@ -28,6 +28,12 @@ const MORE_LINKS = [
     title: "Sales",
     href: "/sales",
     description: "View, filter and edit all recorded sales.",
+  },
+  {
+    icon: ChartColumn,
+    title: "Total Business",
+    href: "/business",
+    description: "Overall turnover, monthly totals, collections and recent sales details.",
   },
   {
     icon: CalendarDays,

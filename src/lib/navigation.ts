@@ -1,4 +1,5 @@
 import {
+  ChartColumn,
   Clock,
   FileText,
   Home,
@@ -38,6 +39,7 @@ export const SIDEBAR_ITEMS: NavItem[] = [
   NAV_ITEMS[1],
   NAV_ITEMS[2],
   { title: "Sales", href: "/sales", icon: Receipt },
+  { title: "Total Business", href: "/business", icon: ChartColumn },
   { title: "Staff Sales", href: "/staff", icon: UsersRound },
   { title: "Products", href: "/products", icon: Package },
   { title: "Reports", href: "/reports", icon: FileText },

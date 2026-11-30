@@ -26,7 +26,6 @@ async function currentAgencyId(): Promise<number> {
 
 /* ---------------- Today summary ---------------- */
 export type TodaySummary = {
-  totalSalesAmount: number;
   deliveredBoxes: number;
   salesAmount: number;
   salesCount: number;
@@ -36,13 +35,7 @@ export type TodaySummary = {
 
 export async function getTodaySummary(today = todayIST()): Promise<TodaySummary> {
   const agencyId = await currentAgencyId();
-  const [totalSalesRows, deliveredRows, salesRows, pendingRows, payRows] = await Promise.all([
-    db
-      .select({
-        total: sql<string>`coalesce(sum(${sales.totalAmount}),0)`,
-      })
-      .from(sales)
-      .where(eq(sales.agencyId, agencyId)),
+  const [deliveredRows, salesRows, pendingRows, payRows] = await Promise.all([
     db
       .select({ total: sql<string>`coalesce(sum(${saleItems.boxes}),0)` })
       .from(saleItems)
@@ -68,12 +61,37 @@ export async function getTodaySummary(today = todayIST()): Promise<TodaySummary>
   ]);
 
   return {
-    totalSalesAmount: num(totalSalesRows[0]?.total),
     deliveredBoxes: num(deliveredRows[0]?.total),
     salesAmount: num(salesRows[0]?.total),
     salesCount: num(salesRows[0]?.count),
     totalPending: num(pendingRows[0]?.total),
     paymentsToday: num(payRows[0]?.total),
+  };
+}
+
+export type MonthlySalesSummary = {
+  month: string;
+  totalSalesAmount: number;
+  orderCount: number;
+};
+
+export async function getMonthlySalesSummary(month: string): Promise<MonthlySalesSummary> {
+  const agencyId = await currentAgencyId();
+  const { start, end } = monthBounds(month);
+  const range = and(eq(sales.agencyId, agencyId), gte(sales.saleDate, start), lte(sales.saleDate, end));
+
+  const totals = await db
+    .select({
+      amount: sql<string>`coalesce(sum(${sales.totalAmount}), 0)`,
+      count: sql<string>`count(*) filter (where exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id} and ${saleItems.agencyId} = ${agencyId}) )`,
+    })
+    .from(sales)
+    .where(range);
+
+  return {
+    month,
+    totalSalesAmount: num(totals[0]?.amount),
+    orderCount: num(totals[0]?.count),
   };
 }
 

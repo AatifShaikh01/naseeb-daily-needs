@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { SalesOverviewCard } from "@/components/charts/sales-overview";
-import { getTodaySummary, getTodayActivity, getProductStock, getLast7DaysSales, getPrevious7DaysSales, getStaffDelivery, getTopPendingCustomers } from "@/lib/analytics";
+import { getTodaySummary, getTodayActivity, getProductStock, getLast7DaysSales, getPrevious7DaysSales, getStaffDelivery, getTopPendingCustomers, getMonthlySalesSummary } from "@/lib/analytics";
 import { todayIST, formatDate } from "@/lib/dates";
 import { PageHeader } from "@/components/layout/page-header";
 import { getSession } from "@/lib/actions/auth";
@@ -52,7 +52,7 @@ async function DashboardContent() {
   if (isStaffSession(session)) return <StaffDashboard agencyId={session.agencyId} staffId={session.uid} staffName={session.name} />;
 
   const today = todayIST();
-  const [summary, activity, productStock, salesData, prev7Total, staffDelivery, topPending] =
+  const [summary, activity, productStock, salesData, prev7Total, staffDelivery, topPending, monthlySales] =
     await Promise.all([
       getTodaySummary(today),
       getTodayActivity(today),
@@ -61,11 +61,12 @@ async function DashboardContent() {
       getPrevious7DaysSales(today),
       getStaffDelivery(today),
       getTopPendingCustomers(5),
+      getMonthlySalesSummary(today.slice(0, 7)),
     ]);
-  const { totalSalesAmount, deliveredBoxes, salesAmount, totalPending } = summary;
+  const { deliveredBoxes, salesAmount, totalPending } = summary;
 
   const stats = [
-    { label: "Total Sales (overall)", value: "₹" + totalSalesAmount.toLocaleString("en-IN"), icon: Package, accentClass: "bg-primary/10 text-primary", href: "/sales" },
+    { label: "Sales this month", value: "₹" + monthlySales.totalSalesAmount.toLocaleString("en-IN"), icon: IndianRupee, accentClass: "bg-primary/10 text-primary", href: `/sales?month=${monthlySales.month}` },
     { label: "Delivered Today", value: deliveredBoxes + " boxes", icon: ShoppingCart, accentClass: "bg-secondary/10 text-secondary", href: `/sales?date=${today}` },
     { label: "Today's Sales", value: "₹" + salesAmount.toLocaleString("en-IN"), icon: IndianRupee, accentClass: "bg-accent/15 text-accent-foreground", href: `/sales?date=${today}` },
     { label: "Total Pending", value: "₹" + totalPending.toLocaleString("en-IN"), icon: Clock, accentClass: "bg-muted/15 text-muted-foreground", href: "/pending" },
@@ -75,7 +76,7 @@ async function DashboardContent() {
     <>
       <PageHeader
         title="Dashboard"
-        description={`Today overview — overall sales, delivered boxes, sales and pending payments (${formatDate(today)}).`}
+        description={`This month's sales and today's delivered boxes, sales and pending payments (${formatDate(today)}).`}
       />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -100,13 +101,20 @@ async function DashboardContent() {
           </Link>
         ))}
       </div>
-      <div className="mt-4">
+      <div className="mt-4 flex flex-wrap gap-2">
         <Link
           href={`/staff/daily?date=${today}`}
           className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-semibold transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <FileText className="h-4 w-4 text-primary" />
           Open today&apos;s staff sales &amp; payment report
+        </Link>
+        <Link
+          href="/business"
+          className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-semibold transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <IndianRupee className="h-4 w-4 text-primary" />
+          View Total Business
         </Link>
       </div>
       {/* Activity */}

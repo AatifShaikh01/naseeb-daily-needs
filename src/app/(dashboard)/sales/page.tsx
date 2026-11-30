@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, lte, or, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -22,6 +22,7 @@ export default async function SalesPage({
 }: {
   searchParams: Promise<{
     date?: string;
+    month?: string;
     q?: string;
     staff?: string;
     status?: string;
@@ -32,6 +33,7 @@ export default async function SalesPage({
   const session = await getSession();
   if (!session) redirect("/login");
   const canEdit = isAdminSession(session);
+  const selectedMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(params.month ?? "") ? params.month : "";
 
   /* Staff + products (for name lookups + edit form) */
   const [staffRows, productRows, inRows, soldByProduct] = await Promise.all([
@@ -66,6 +68,12 @@ export default async function SalesPage({
   /* Build filter conditions */
   const conds = [eq(sales.agencyId, session.agencyId)];
   if (params.date) conds.push(eq(sales.saleDate, params.date));
+  if (selectedMonth) {
+    const [year, monthNumber] = selectedMonth.split("-").map(Number);
+    const monthStart = `${selectedMonth}-01`;
+    const monthEnd = new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
+    conds.push(gte(sales.saleDate, monthStart), lte(sales.saleDate, monthEnd));
+  }
   if (params.q?.trim()) conds.push(ilike(sales.customerName, `%${params.q.trim()}%`));
   if (params.staff) conds.push(eq(sales.deliveredBy, Number(params.staff)));
   if (params.status === "paid" || params.status === "pending" || params.status === "partial")
@@ -150,7 +158,7 @@ export default async function SalesPage({
       .map((p) => ({ id: p.id, amount: p.amount, paidOn: p.paidOn, mode: p.mode, note: p.note })),
   }));
 
-  const hasFilter = Boolean(params.date || params.q || params.staff || params.status || params.approval);
+  const hasFilter = Boolean(params.date || selectedMonth || params.q || params.staff || params.status || params.approval);
   const [branding, loadSheetEnabled] = canEdit
     ? await Promise.all([getBillBranding(),     isLoadSheetEnabled(session.agencyId)])
     : [null, false];
@@ -182,10 +190,15 @@ export default async function SalesPage({
 
       {/* Filters */}
       <form method="get" className="mb-5 space-y-3">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           <div className="space-y-1">
             <label htmlFor="date" className="text-xs font-medium text-muted-foreground">Date</label>
             <input id="date" name="date" type="date" defaultValue={params.date ?? ""}
+              className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm" />
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="month" className="text-xs font-medium text-muted-foreground">Month</label>
+            <input id="month" name="month" type="month" defaultValue={selectedMonth}
               className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm" />
           </div>
           <div className="space-y-1">
