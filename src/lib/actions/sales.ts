@@ -394,9 +394,6 @@ export async function getCustomerSuggestions(
       and(
         eq(sales.agencyId, session.agencyId),
         ilike(sales.customerName, `%${q}%`),
-        isStaffSession(session)
-          ? or(eq(sales.staffId, session.uid), eq(sales.deliveredBy, session.uid))
-          : undefined,
       ),
     )
     .limit(8);
