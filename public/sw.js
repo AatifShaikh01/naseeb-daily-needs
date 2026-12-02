@@ -58,7 +58,9 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      const visibleClient = windows.find((client) => client.visibilityState === "visible");
+      const visibleClient =
+        windows.find((client) => client.visibilityState === "visible" && client.focused) ??
+        windows.find((client) => client.visibilityState === "visible");
       if (visibleClient) {
         visibleClient.postMessage({ type: "APP_PUSH_RECEIVED", payload });
         return;
@@ -79,6 +81,8 @@ self.addEventListener("push", (event) => {
         badge: "/icon-192.png",
         tag: payload.tag || "agency-update",
         timestamp: Date.now(),
+        requireInteraction: true,
+        renotify: true,
         actions: actions.map(({ action, title }) => ({ action, title })),
         data: { url: payload.url || "/", actionUrls },
         vibrate: [120, 80, 120],

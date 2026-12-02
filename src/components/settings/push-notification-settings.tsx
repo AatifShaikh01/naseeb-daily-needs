@@ -202,7 +202,7 @@ export function PushNotificationSettings() {
         </div>
       ) : null}
       <p className="text-xs text-muted-foreground">
-        When the app is open, it plays a soft two-tone bell. When closed, sound and vibration follow your device notification settings.
+        When the app is open, an in-app alert appears with a soft two-tone bell. When closed, Android controls pop-up, sound and vibration from your device notification settings.
         Each admin device must enable notifications separately.
       </p>
     </div>
