@@ -1,21 +1,22 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
-import { db, products, saleItems, stockIn } from "@/db";
+import { db, products, saleItems, sales, stockIn } from "@/db";
 import { lowStockThreshold } from "@/lib/config";
+import { stockAffectingSaleFilter } from "@/lib/sale-status";
 
 export type StockBalance = {
   productId: number;
   inBoxes: number;
-  soldBoxes: number;
+  committedBoxes: number;
   balance: number;
 };
 
 /**
- * Current stock: har product ka stock = total stock_in boxes − total sold boxes (sale_items).
+ * Pending and approved sales reserve stock; declined sales release it.
  * numeric/bigint sums pg se string me aate hain → Number() conversion zaroori.
  */
 export async function getStockBalances(): Promise<Map<number, StockBalance>> {
-  const [inRows, soldRows] = await Promise.all([
+  const [inRows, committedRows] = await Promise.all([
     db
       .select({
         productId: stockIn.productId,
@@ -29,6 +30,8 @@ export async function getStockBalances(): Promise<Map<number, StockBalance>> {
         total: sql<string>`coalesce(sum(${saleItems.boxes}), 0)`,
       })
       .from(saleItems)
+      .innerJoin(sales, eq(saleItems.saleId, sales.id))
+      .where(stockAffectingSaleFilter())
       .groupBy(saleItems.productId),
   ]);
 
@@ -38,17 +41,17 @@ export async function getStockBalances(): Promise<Map<number, StockBalance>> {
     map.set(r.productId, {
       productId: r.productId,
       inBoxes,
-      soldBoxes: 0,
+      committedBoxes: 0,
       balance: inBoxes,
     });
   }
-  for (const r of soldRows) {
-    const soldBoxes = Number(r.total);
+  for (const r of committedRows) {
+    const committedBoxes = Number(r.total);
     const cur =
       map.get(r.productId) ??
-      { productId: r.productId, inBoxes: 0, soldBoxes: 0, balance: 0 };
-    cur.soldBoxes = soldBoxes;
-    cur.balance = cur.inBoxes - soldBoxes;
+      { productId: r.productId, inBoxes: 0, committedBoxes: 0, balance: 0 };
+    cur.committedBoxes = committedBoxes;
+    cur.balance = cur.inBoxes - committedBoxes;
     map.set(r.productId, cur);
   }
   return map;

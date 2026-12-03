@@ -10,7 +10,7 @@ import type { products } from "@/db/schema";
 type Balance = {
   product: typeof products.$inferSelect;
   inB: number;
-  soldB: number;
+  committedB: number;
   balance: number;
 };
 
@@ -66,7 +66,7 @@ export function StockBalanceList({
                 </div>
                 <p className="mt-3 text-3xl font-bold leading-none">{item.balance}</p>
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  boxes · in {item.inB} − sold {item.soldB}
+                  boxes · in {item.inB} − committed {item.committedB}
                 </p>
               </CardContent>
             </Card>

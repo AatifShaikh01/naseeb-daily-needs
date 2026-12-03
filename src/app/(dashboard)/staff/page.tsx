@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db, saleItems, sales, staff } from "@/db";
 import { requireAdmin } from "@/lib/authorization";
 import { todayIST } from "@/lib/dates";
+import { approvedSaleFilter } from "@/lib/sale-status";
 
 export const metadata = { title: "Staff Sales" };
 
@@ -41,7 +42,7 @@ export default async function StaffSalesPage() {
         totalAmount: sql<string>`coalesce(sum(${sales.totalAmount}), 0)`,
       })
       .from(sales)
-      .where(and(eq(sales.agencyId, session.agencyId), gte(sales.saleDate, monthStart), lte(sales.saleDate, monthEnd)))
+      .where(and(eq(sales.agencyId, session.agencyId), gte(sales.saleDate, monthStart), lte(sales.saleDate, monthEnd), approvedSaleFilter()))
       .groupBy(sales.staffId),
   ]);
 

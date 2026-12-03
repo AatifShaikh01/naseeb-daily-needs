@@ -10,6 +10,7 @@ import { getSession } from "./auth";
 import { firstError, saleSchema } from "@/lib/validation";
 import { isAdminSession, isStaffSession, requireAdmin } from "@/lib/authorization";
 import { captureAgencyStockBalances, notifyLowStockTransitions, sendAgencyPush } from "@/lib/push";
+import { approvedSaleFilter } from "@/lib/sale-status";
 
 export type ActionResult = { error?: string; ok?: boolean; warning?: string };
 
@@ -360,10 +361,39 @@ export async function setSaleApprovalAction(formData: FormData): Promise<ActionR
   if (status !== "approved" && status !== "declined")
     return { error: "Choose approve or decline." };
 
+  if (status === "declined") {
+    const [saleWithPayments] = await db
+      .select({ paidAmount: sales.paidAmount })
+      .from(sales)
+      .where(and(eq(sales.id, id), eq(sales.agencyId, session.agencyId), eq(sales.approvalStatus, "pending")))
+      .limit(1);
+    if (!saleWithPayments) return { error: "This sale is no longer awaiting review." };
+
+    const [payment] = await db
+      .select({ id: payments.id })
+      .from(payments)
+      .where(and(eq(payments.agencyId, session.agencyId), eq(payments.saleId, id)))
+      .limit(1);
+    if (payment || Number(saleWithPayments.paidAmount) > 0.005) {
+      return { error: "This sale has recorded payments. Reverse or refund them before declining the sale." };
+    }
+  }
+
+  const approvalConditions = [
+    eq(sales.id, id),
+    eq(sales.agencyId, session.agencyId),
+    eq(sales.approvalStatus, "pending"),
+  ];
+  if (status === "declined") {
+    approvalConditions.push(
+      sql`${sales.paidAmount} <= 0.005`,
+      sql`not exists (select 1 from ${payments} where ${payments.agencyId} = ${session.agencyId} and ${payments.saleId} = ${sales.id})`,
+    );
+  }
   const [sale] = await db
     .update(sales)
     .set({ approvalStatus: status })
-    .where(and(eq(sales.id, id), eq(sales.agencyId, session.agencyId), eq(sales.approvalStatus, "pending")))
+    .where(and(...approvalConditions))
     .returning({ id: sales.id });
   if (!sale) return { error: "This sale is no longer awaiting review." };
 
@@ -419,6 +449,7 @@ export async function getLastRate(
     .where(
       and(
         eq(sales.agencyId, session.agencyId),
+        approvedSaleFilter(),
         sql`lower(trim(${sales.customerName})) = lower(trim(${name}))`,
         eq(saleItems.productId, productId),
         eq(saleItems.agencyId, session.agencyId),

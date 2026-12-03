@@ -1,8 +1,9 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import * as webpush from "web-push";
 
-import { db, products, pushSubscriptions, saleItems, stockIn } from "@/db";
+import { db, products, pushSubscriptions, saleItems, sales, stockIn } from "@/db";
 import { lowStockThreshold } from "@/lib/config";
+import { stockAffectingSaleFilter } from "@/lib/sale-status";
 
 export type PushMessage = {
   title: string;
@@ -109,7 +110,7 @@ export async function getAgencyStockLevels(
 ): Promise<Map<number, ProductStockLevel>> {
   const ids = [...new Set(productIds.filter((id) => Number.isSafeInteger(id) && id > 0))];
   if (!ids.length) return new Map();
-  const [productRows, stockRows, soldRows] = await Promise.all([
+  const [productRows, stockRows, committedRows] = await Promise.all([
     db
       .select({ id: products.id, name: products.name, size: products.size })
       .from(products)
@@ -122,18 +123,19 @@ export async function getAgencyStockLevels(
     db
       .select({ productId: saleItems.productId, boxes: sql<number>`coalesce(sum(${saleItems.boxes}), 0)` })
       .from(saleItems)
-      .where(and(eq(saleItems.agencyId, agencyId), inArray(saleItems.productId, ids)))
+      .innerJoin(sales, eq(saleItems.saleId, sales.id))
+      .where(and(eq(saleItems.agencyId, agencyId), eq(sales.agencyId, agencyId), inArray(saleItems.productId, ids), stockAffectingSaleFilter()))
       .groupBy(saleItems.productId),
   ]);
   const stockInByProduct = new Map(stockRows.map((row) => [row.productId, Number(row.boxes)]));
-  const soldByProduct = new Map(soldRows.map((row) => [row.productId, Number(row.boxes)]));
+  const committedByProduct = new Map(committedRows.map((row) => [row.productId, Number(row.boxes)]));
   return new Map(
     productRows.map((product) => [
       product.id,
       {
         name: product.name,
         size: product.size,
-        balance: (stockInByProduct.get(product.id) ?? 0) - (soldByProduct.get(product.id) ?? 0),
+        balance: (stockInByProduct.get(product.id) ?? 0) - (committedByProduct.get(product.id) ?? 0),
       },
     ]),
   );

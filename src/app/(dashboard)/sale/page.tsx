@@ -4,10 +4,11 @@ import { redirect } from "next/navigation";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { SaleForm, type SaleProduct, type SaleStaff } from "@/components/sale/sale-form";
-import { db, products, saleItems, staff, stockIn } from "@/db";
+import { db, products, saleItems, sales, staff, stockIn } from "@/db";
 import { todayIST } from "@/lib/dates";
 import { getSession } from "@/lib/actions/auth";
 import { isStaffSession } from "@/lib/authorization";
+import { stockAffectingSaleFilter } from "@/lib/sale-status";
 
 export const metadata = { title: "New Sale" };
 
@@ -18,7 +19,7 @@ export default async function SalePage() {
   const session = await getSession();
   if (!session) redirect("/login");
 
-  const [productRows, staffRows, inRows, soldByProduct] = await Promise.all([
+  const [productRows, staffRows, inRows, committedByProduct] = await Promise.all([
     db.select().from(products).where(and(eq(products.agencyId, session.agencyId), sql`${products.isActive}`)).orderBy(asc(products.id)),
     db
       .select({ id: staff.id, name: staff.name })
@@ -33,19 +34,20 @@ export default async function SalePage() {
     db
       .select({ productId: saleItems.productId, total: sql<string>`coalesce(sum(${saleItems.boxes}),0)` })
       .from(saleItems)
-      .where(eq(saleItems.agencyId, session.agencyId))
+      .innerJoin(sales, eq(saleItems.saleId, sales.id))
+      .where(and(eq(saleItems.agencyId, session.agencyId), eq(sales.agencyId, session.agencyId), stockAffectingSaleFilter()))
       .groupBy(saleItems.productId),
   ]);
 
   const inMap = new Map(inRows.map((r) => [r.productId, Number(r.total)]));
-  const soldMap = new Map(soldByProduct.map((r) => [r.productId, Number(r.total)]));
+  const committedMap = new Map(committedByProduct.map((r) => [r.productId, Number(r.total)]));
 
   const saleProducts: SaleProduct[] = productRows.map((p) => ({
     id: p.id,
     name: p.name,
     size: p.size,
     defaultRatePerBox: p.defaultRatePerBox,
-    stockBalance: (inMap.get(p.id) ?? 0) - (soldMap.get(p.id) ?? 0),
+    stockBalance: (inMap.get(p.id) ?? 0) - (committedMap.get(p.id) ?? 0),
   }));
 
   const saleStaff: SaleStaff[] = staffRows

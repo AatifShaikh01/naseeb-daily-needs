@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { getSession } from "@/lib/actions/auth";
 import { isStaffSession } from "@/lib/authorization";
 import { db, payments, saleItems, sales } from "@/db";
+import { approvedSaleFilter, stockAffectingSaleFilter } from "@/lib/sale-status";
 
 const formatTime = (date: Date) =>
   date.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });
@@ -153,7 +154,8 @@ async function DashboardContent() {
                         ? `${boxLabel(item.boxes)}${item.note ? " — " + item.note : ""}`
                         : item.kind === "visit"
                           ? "Shop visit — no order"
-                          : `${boxLabel(item.boxes)} — ₹${item.amount.toLocaleString("en-IN")}`}
+                            : `${boxLabel(item.boxes)} — ₹${item.amount.toLocaleString("en-IN")}`}
+                        {item.kind !== "stock" && item.approvalStatus === "pending" ? " · Awaiting review" : ""}
                     </p>
                   </Link>
                   <div className="shrink-0 text-xs text-muted-foreground">{formatTime(item.time)}</div>
@@ -297,28 +299,30 @@ async function StaffDashboard({ agencyId, staffId, staffName }: { agencyId: numb
           amount: sql<string>`coalesce(sum(${sales.totalAmount}), 0)`,
         })
         .from(sales)
-        .where(and(eq(sales.agencyId, agencyId), eq(sales.staffId, staffId), eq(sales.saleDate, today))),
+        .where(and(eq(sales.agencyId, agencyId), eq(sales.staffId, staffId), eq(sales.saleDate, today), approvedSaleFilter())),
       db
         .select({
           count: sql<number>`count(*) filter (where exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id} and ${saleItems.agencyId} = ${agencyId}))`,
           amount: sql<string>`coalesce(sum(${sales.totalAmount}), 0)`,
         })
         .from(sales)
-        .where(and(eq(sales.agencyId, agencyId), eq(sales.staffId, staffId), gte(sales.saleDate, monthStart), lte(sales.saleDate, today))),
+        .where(and(eq(sales.agencyId, agencyId), eq(sales.staffId, staffId), gte(sales.saleDate, monthStart), lte(sales.saleDate, today), approvedSaleFilter())),
       db
         .select({
           amount: sql<string>`coalesce(sum(${sales.totalAmount} - ${sales.paidAmount}), 0)`,
         })
         .from(sales)
-        .where(and(scope, sql`${sales.totalAmount} > ${sales.paidAmount}`)),
+        .where(and(scope, sql`${sales.totalAmount} > ${sales.paidAmount}`, approvedSaleFilter())),
       db
         .select({ amount: sql<string>`coalesce(sum(${payments.amount}), 0)` })
         .from(payments)
-        .where(and(eq(payments.agencyId, agencyId), eq(payments.staffId, staffId), eq(payments.paidOn, today))),
+        .innerJoin(sales, eq(payments.saleId, sales.id))
+        .where(and(eq(payments.agencyId, agencyId), eq(sales.agencyId, agencyId), eq(payments.staffId, staffId), eq(payments.paidOn, today), stockAffectingSaleFilter())),
       db
         .select({ amount: sql<string>`coalesce(sum(${payments.amount}), 0)` })
         .from(payments)
-        .where(and(eq(payments.agencyId, agencyId), eq(payments.staffId, staffId), gte(payments.paidOn, monthStart), lte(payments.paidOn, today))),
+        .innerJoin(sales, eq(payments.saleId, sales.id))
+        .where(and(eq(payments.agencyId, agencyId), eq(sales.agencyId, agencyId), eq(payments.staffId, staffId), gte(payments.paidOn, monthStart), lte(payments.paidOn, today), stockAffectingSaleFilter())),
       db
         .select({
           id: sales.id,
@@ -327,10 +331,11 @@ async function StaffDashboard({ agencyId, staffId, staffName }: { agencyId: numb
           totalAmount: sales.totalAmount,
           paidAmount: sales.paidAmount,
           paymentStatus: sales.paymentStatus,
+          approvalStatus: sales.approvalStatus,
           hasItems: sql<boolean>`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id} and ${saleItems.agencyId} = ${agencyId})`,
         })
         .from(sales)
-        .where(scope)
+        .where(and(scope, stockAffectingSaleFilter()))
         .orderBy(desc(sales.saleDate), desc(sales.id))
         .limit(10),
     ]);
@@ -381,7 +386,10 @@ async function StaffDashboard({ agencyId, staffId, staffName }: { agencyId: numb
               </span>
               <span className="shrink-0 text-right">
                 <span className="block text-sm font-semibold">₹{Number(sale.totalAmount).toLocaleString("en-IN")}</span>
-                <span className="text-xs capitalize text-muted-foreground">{sale.hasItems ? sale.paymentStatus : "No Order"}</span>
+                <span className="text-xs capitalize text-muted-foreground">
+                  {sale.approvalStatus === "pending" ? "Awaiting review · " : ""}
+                  {sale.hasItems ? sale.paymentStatus : "No Order"}
+                </span>
               </span>
             </Link>
           )) : <p className="text-sm text-muted-foreground">No related sales yet.</p>}

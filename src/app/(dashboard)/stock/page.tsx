@@ -1,11 +1,12 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { StockBalanceList } from "@/components/stock/stock-balance-list";
-import { db, products, saleItems, stockIn } from "@/db";
+import { db, products, saleItems, sales, stockIn } from "@/db";
 import { lowStockThreshold } from "@/lib/config";
 import { getSession } from "@/lib/actions/auth";
+import { stockAffectingSaleFilter } from "@/lib/sale-status";
 
 export const metadata = { title: "Current Stock" };
 
@@ -18,8 +19,8 @@ export default async function StockPage() {
   /* Products (order by id) */
   const productRows = await db.select().from(products).where(eq(products.agencyId, session.agencyId)).orderBy(asc(products.id));
 
-  /* Balance = total stock in − total sold, per product */
-  const [inRows, soldByProduct] = await Promise.all([
+  /* Pending orders hold stock, approved sales consume it, and declined orders release it. */
+  const [inRows, committedByProduct] = await Promise.all([
     db
       .select({ productId: stockIn.productId, total: sql<string>`coalesce(sum(${stockIn.boxes}),0)` })
       .from(stockIn)
@@ -28,17 +29,18 @@ export default async function StockPage() {
     db
       .select({ productId: saleItems.productId, total: sql<string>`coalesce(sum(${saleItems.boxes}),0)` })
       .from(saleItems)
-      .where(eq(saleItems.agencyId, session.agencyId))
+      .innerJoin(sales, eq(saleItems.saleId, sales.id))
+      .where(and(eq(saleItems.agencyId, session.agencyId), eq(sales.agencyId, session.agencyId), stockAffectingSaleFilter()))
       .groupBy(saleItems.productId),
   ]);
 
   const inMap = new Map(inRows.map((r) => [r.productId, Number(r.total)]));
-  const soldMap = new Map(soldByProduct.map((r) => [r.productId, Number(r.total)]));
+  const committedMap = new Map(committedByProduct.map((r) => [r.productId, Number(r.total)]));
 
   const balances = productRows.map((p) => {
     const inB = inMap.get(p.id) ?? 0;
-    const soldB = soldMap.get(p.id) ?? 0;
-    return { product: p, inB, soldB, balance: inB - soldB };
+    const committedB = committedMap.get(p.id) ?? 0;
+    return { product: p, inB, committedB, balance: inB - committedB };
   });
 
   const lowStockCount = balances.filter((b) => b.balance <= threshold).length;
@@ -47,7 +49,7 @@ export default async function StockPage() {
     <>
       <PageHeader
         title="Current Stock"
-        description="Live balance per product — total received minus total sold."
+        description="Live balance per product — pending orders hold stock, approved sales consume it, and declined orders release it."
       />
 
       {lowStockCount > 0 ? (

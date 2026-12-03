@@ -13,6 +13,7 @@ import { getSession } from "@/lib/actions/auth";
 import { isAdminSession, isStaffSession } from "@/lib/authorization";
 import { getBillBranding } from "@/lib/actions/bill-branding";
 import { isLoadSheetEnabled } from "@/lib/config";
+import { stockAffectingSaleFilter } from "@/lib/sale-status";
 
 export const metadata = { title: "Sales" };
 
@@ -36,7 +37,7 @@ export default async function SalesPage({
   const selectedMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(params.month ?? "") ? params.month : "";
 
   /* Staff + products (for name lookups + edit form) */
-  const [staffRows, productRows, inRows, soldByProduct] = await Promise.all([
+  const [staffRows, productRows, inRows, committedByProduct] = await Promise.all([
     db.select({ id: staff.id, name: staff.name }).from(staff).where(eq(staff.agencyId, session.agencyId)).orderBy(asc(staff.id)),
     db.select().from(products).where(eq(products.agencyId, session.agencyId)).orderBy(asc(products.id)),
     db
@@ -47,21 +48,22 @@ export default async function SalesPage({
     db
       .select({ productId: saleItems.productId, total: sql<string>`coalesce(sum(${saleItems.boxes}),0)` })
       .from(saleItems)
-      .where(eq(saleItems.agencyId, session.agencyId))
+      .innerJoin(sales, eq(saleItems.saleId, sales.id))
+      .where(and(eq(saleItems.agencyId, session.agencyId), eq(sales.agencyId, session.agencyId), stockAffectingSaleFilter()))
       .groupBy(saleItems.productId),
   ]);
 
   const staffMap = new Map(staffRows.map((s) => [s.id, s.name]));
   const productMap = new Map(productRows.map((p) => [p.id, p]));
   const inMap = new Map(inRows.map((r) => [r.productId, Number(r.total)]));
-  const soldMap = new Map(soldByProduct.map((r) => [r.productId, Number(r.total)]));
+  const committedMap = new Map(committedByProduct.map((r) => [r.productId, Number(r.total)]));
 
   const editProducts = productRows.map((p) => ({
     id: p.id,
     name: p.name,
     size: p.size,
     defaultRatePerBox: p.defaultRatePerBox,
-    stockBalance: (inMap.get(p.id) ?? 0) - (soldMap.get(p.id) ?? 0),
+    stockBalance: (inMap.get(p.id) ?? 0) - (committedMap.get(p.id) ?? 0),
   }));
   const editStaff = staffRows.map((s) => ({ id: s.id, name: s.name }));
 

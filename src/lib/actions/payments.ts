@@ -9,6 +9,7 @@ import { todayIST } from "@/lib/dates";
 import { customerPaymentSchema, firstError, salePaymentSchema } from "@/lib/validation";
 import { getSession } from "./auth";
 import { isSaleRelatedToStaff, isStaffSession } from "@/lib/authorization";
+import { stockAffectingSaleFilter } from "@/lib/sale-status";
 
 export type ActionResult = { error?: string; ok?: boolean };
 
@@ -44,6 +45,7 @@ export async function recordSalePaymentAction(
     .select({
       totalAmount: sales.totalAmount,
       paidAmount: sales.paidAmount,
+      approvalStatus: sales.approvalStatus,
       staffId: sales.staffId,
       deliveredBy: sales.deliveredBy,
       hasItems: sql<boolean>`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id} and ${saleItems.agencyId} = ${session.agencyId})`,
@@ -51,6 +53,7 @@ export async function recordSalePaymentAction(
     .from(sales)
     .where(and(eq(sales.id, saleId), eq(sales.agencyId, session.agencyId)));
   if (!sale) return { error: "Sale not found." };
+  if (sale.approvalStatus === "declined") return { error: "Payments cannot be recorded for a declined sale." };
   if (!isSaleRelatedToStaff(sale, session)) return { error: "You can only collect payments for your related sales." };
 
   const total = Number(sale.totalAmount);
@@ -117,7 +120,7 @@ export async function recordCustomerPaymentAction(
       hasItems: sql<boolean>`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id} and ${saleItems.agencyId} = ${session.agencyId})`,
     })
     .from(sales)
-    .where(eq(sales.agencyId, session.agencyId));
+    .where(and(eq(sales.agencyId, session.agencyId), stockAffectingSaleFilter()));
   const tn = normName(customerName);
   const tp = normPhone(customerPhone);
   const mine = all

@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db, payments, products, saleItems, sales, staff } from "@/db";
 import { formatDate, todayIST } from "@/lib/dates";
 import { isAgencyModuleEnabled, requireAdmin } from "@/lib/authorization";
+import { stockAffectingSaleFilter } from "@/lib/sale-status";
 import { redirect } from "next/navigation";
 
 export const metadata = { title: "Daily Staff Report" };
@@ -57,7 +58,7 @@ export default async function DailyStaffReportPage({
         note: sales.note,
       })
       .from(sales)
-      .where(and(eq(sales.agencyId, session.agencyId), eq(sales.saleDate, date)))
+      .where(and(eq(sales.agencyId, session.agencyId), eq(sales.saleDate, date), stockAffectingSaleFilter()))
       .orderBy(desc(sales.id)),
     db
       .select({
@@ -71,7 +72,7 @@ export default async function DailyStaffReportPage({
       })
       .from(payments)
       .innerJoin(sales, and(eq(payments.saleId, sales.id), eq(sales.agencyId, session.agencyId)))
-      .where(and(eq(payments.agencyId, session.agencyId), eq(payments.paidOn, date)))
+      .where(and(eq(payments.agencyId, session.agencyId), eq(payments.paidOn, date), stockAffectingSaleFilter()))
       .orderBy(desc(payments.id)),
   ]);
 
@@ -140,17 +141,21 @@ export default async function DailyStaffReportPage({
       return {
         id: staffId,
         name: staffId === null ? "Owner / Admin" : staffNames.get(staffId) ?? "Unknown staff",
-        orderCount: staffSales.filter((sale) => itemsBySale.has(sale.id)).length,
+        orderCount: staffSales.filter((sale) => sale.approvalStatus === "approved" && itemsBySale.has(sale.id)).length,
         noOrderCount: staffSales.filter((sale) => !itemsBySale.has(sale.id)).length,
-        salesTotal: staffSales.reduce((sum, sale) => sum + Number(sale.totalAmount), 0),
+        salesTotal: staffSales
+          .filter((sale) => sale.approvalStatus === "approved")
+          .reduce((sum, sale) => sum + Number(sale.totalAmount), 0),
         collectedTotal: staffPayments.reduce((sum, payment) => sum + Number(payment.amount), 0),
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const totalSales = saleRows.reduce((sum, sale) => sum + Number(sale.totalAmount), 0);
+  const totalSales = saleRows
+    .filter((sale) => sale.approvalStatus === "approved")
+    .reduce((sum, sale) => sum + Number(sale.totalAmount), 0);
   const totalDue = saleRows.reduce(
-    (sum, sale) => sum + Math.max(0, Number(sale.totalAmount) - Number(sale.paidAmount)),
+    (sum, sale) => sum + (sale.approvalStatus === "approved" ? Math.max(0, Number(sale.totalAmount) - Number(sale.paidAmount)) : 0),
     0,
   );
   const totalCollected = dailyPaymentRows.reduce((sum, payment) => sum + Number(payment.amount), 0);
@@ -187,7 +192,7 @@ export default async function DailyStaffReportPage({
       </form>
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <SummaryCard icon={ShoppingCart} label="Orders" value={money(totalSales)} detail={`${saleRows.filter((sale) => itemsBySale.has(sale.id)).length} bills`} />
+        <SummaryCard icon={ShoppingCart} label="Orders" value={money(totalSales)} detail={`${saleRows.filter((sale) => sale.approvalStatus === "approved" && itemsBySale.has(sale.id)).length} bills`} />
         <SummaryCard icon={Banknote} label="Payments received" value={money(totalCollected)} detail={`${dailyPaymentRows.length} entries`} />
         <SummaryCard icon={IndianRupee} label="Due on these sales" value={money(totalDue)} detail="Remaining balance" />
         <SummaryCard icon={CalendarDays} label="Staff active today" value={String(staffSummaries.length)} detail="Made a sale or collected payment" />

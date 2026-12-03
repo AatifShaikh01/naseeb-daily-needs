@@ -17,6 +17,7 @@ type CustomerProfilePdfData = {
     totalPaid: number;
     pending: number;
     advance: number;
+    unapprovedCollected: number;
   };
   sales: {
     id: number;
@@ -69,6 +70,7 @@ export function CustomerProfilePdf({ customer, sales }: CustomerProfilePdfData) 
             ["Phone", customer.phone || "Not provided"],
             ["Sales", String(customer.saleCount)],
             ["Boxes delivered", String(customer.totalBoxes)],
+            ["Unapproved collections", money(customer.unapprovedCollected)],
           ],
         },
         {
@@ -123,6 +125,7 @@ export function CustomerProfilePdf({ customer, sales }: CustomerProfilePdfData) 
           ["Total Paid", money(customer.totalPaid)],
           ["Pending", money(customer.pending)],
           ["Advance", money(customer.advance)],
+          ["Unapproved collections", money(customer.unapprovedCollected)],
         ],
         sections,
       });

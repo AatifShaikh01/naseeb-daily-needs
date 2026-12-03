@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { db, products, saleItems, sales } from "@/db";
 import { requireAdmin } from "@/lib/authorization";
 import { formatDate } from "@/lib/dates";
+import { approvedSaleFilter } from "@/lib/sale-status";
 
 export const metadata = { title: "Total Business" };
 
@@ -29,24 +30,25 @@ export default async function TotalBusinessPage() {
   const [totals, boxTotals, monthlyRows, recentSales] = await Promise.all([
     db
       .select({
-        turnover: sql<string>`coalesce(sum(${sales.totalAmount}), 0)`,
-        collected: sql<string>`coalesce(sum(${sales.paidAmount}), 0)`,
-        pending: sql<string>`coalesce(sum(greatest(${sales.totalAmount} - ${sales.paidAmount}, 0)), 0)`,
-        orderCount: sql<string>`count(*) filter (where ${hasOrders})`,
+        turnover: sql<string>`coalesce(sum(${sales.totalAmount}) filter (where ${sales.approvalStatus} = 'approved'), 0)`,
+        collected: sql<string>`coalesce(sum(${sales.paidAmount}) filter (where ${sales.approvalStatus} <> 'declined'), 0)`,
+        pending: sql<string>`coalesce(sum(greatest(${sales.totalAmount} - ${sales.paidAmount}, 0)) filter (where ${sales.approvalStatus} = 'approved'), 0)`,
+        orderCount: sql<string>`count(*) filter (where ${hasOrders} and ${sales.approvalStatus} = 'approved')`,
       })
       .from(sales)
       .where(eq(sales.agencyId, agencyId)),
     db
       .select({ boxes: sql<string>`coalesce(sum(${saleItems.boxes}), 0)` })
       .from(saleItems)
-      .where(eq(saleItems.agencyId, agencyId)),
+      .innerJoin(sales, eq(saleItems.saleId, sales.id))
+      .where(and(eq(saleItems.agencyId, agencyId), eq(sales.agencyId, agencyId), approvedSaleFilter())),
     db
       .select({
         month: sql<string>`to_char(${sales.saleDate}, 'YYYY-MM')`,
-        turnover: sql<string>`coalesce(sum(${sales.totalAmount}), 0)`,
-        collected: sql<string>`coalesce(sum(${sales.paidAmount}), 0)`,
-        pending: sql<string>`coalesce(sum(greatest(${sales.totalAmount} - ${sales.paidAmount}, 0)), 0)`,
-        orderCount: sql<string>`count(*) filter (where ${hasOrders})`,
+        turnover: sql<string>`coalesce(sum(${sales.totalAmount}) filter (where ${sales.approvalStatus} = 'approved'), 0)`,
+        collected: sql<string>`coalesce(sum(${sales.paidAmount}) filter (where ${sales.approvalStatus} <> 'declined'), 0)`,
+        pending: sql<string>`coalesce(sum(greatest(${sales.totalAmount} - ${sales.paidAmount}, 0)) filter (where ${sales.approvalStatus} = 'approved'), 0)`,
+        orderCount: sql<string>`count(*) filter (where ${hasOrders} and ${sales.approvalStatus} = 'approved')`,
       })
       .from(sales)
       .where(eq(sales.agencyId, agencyId))
@@ -64,7 +66,7 @@ export default async function TotalBusinessPage() {
       .from(sales)
       .innerJoin(saleItems, and(eq(saleItems.saleId, sales.id), eq(saleItems.agencyId, agencyId)))
       .innerJoin(products, and(eq(products.id, saleItems.productId), eq(products.agencyId, agencyId)))
-      .where(eq(sales.agencyId, agencyId))
+      .where(and(eq(sales.agencyId, agencyId), approvedSaleFilter()))
       .groupBy(sales.id, sales.saleDate, sales.customerName, sales.totalAmount, sales.paidAmount)
       .orderBy(desc(sales.saleDate), desc(sales.id))
       .limit(25),

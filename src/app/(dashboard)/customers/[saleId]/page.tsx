@@ -12,6 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db, payments, products, saleItems, sales, staff } from "@/db";
 import { getSession } from "@/lib/actions/auth";
 import { isAdminSession, isStaffSession } from "@/lib/authorization";
+import { stockAffectingSaleFilter } from "@/lib/sale-status";
 
 export const metadata = { title: "Customer Profile" };
 
@@ -89,12 +90,14 @@ export default async function CustomerProfilePage({
       paymentStatus: sales.paymentStatus,
       totalAmount: sales.totalAmount,
       paidAmount: sales.paidAmount,
+      approvalStatus: sales.approvalStatus,
       note: sales.note,
     })
     .from(sales)
     .where(
       and(
         eq(sales.agencyId, session.agencyId),
+        stockAffectingSaleFilter(),
         eq(sql`lower(trim(${sales.customerName}))`, normalizeName(referenceSale.customerName)),
         eq(
           sql`regexp_replace(coalesce(${sales.customerPhone}, ''), '[^0-9]', '', 'g')`,
@@ -152,7 +155,9 @@ export default async function CustomerProfilePage({
   }
   const staffNames = new Map(staffRows.map((member) => [member.id, member.name]));
 
-  const totals = customerSales.reduce(
+  const approvedSales = customerSales.filter((sale) => sale.approvalStatus === "approved");
+  const approvedSaleIds = new Set(approvedSales.map((sale) => sale.id));
+  const totals = approvedSales.reduce(
     (result, sale) => {
       result.sales += Number(sale.totalAmount);
       result.paid += Number(sale.paidAmount);
@@ -161,9 +166,14 @@ export default async function CustomerProfilePage({
     },
     { sales: 0, paid: 0, pending: 0 },
   );
+  const unapprovedCollected = customerSales
+    .filter((sale) => sale.approvalStatus === "pending")
+    .reduce((total, sale) => total + Number(sale.paidAmount), 0);
   const pendingTotal = Math.max(0, totals.pending);
   const advanceTotal = Math.max(0, -totals.pending);
-  const totalBoxes = itemRows.reduce((total, item) => total + item.boxes, 0);
+  const totalBoxes = itemRows
+    .filter((item) => approvedSaleIds.has(item.saleId))
+    .reduce((total, item) => total + item.boxes, 0);
   const pdfSales = customerSales.map((sale) => {
     const total = Number(sale.totalAmount);
     const paid = Number(sale.paidAmount);
@@ -177,7 +187,7 @@ export default async function CustomerProfilePage({
       paid,
       pending: Math.max(0, total - paid),
       advance: Math.max(0, paid - total),
-      status: noOrder ? "No Order" : status(total, paid),
+      status: `${sale.approvalStatus === "pending" ? "Awaiting approval · " : ""}${noOrder ? "No Order" : status(total, paid)}`,
       note: sale.note,
       items: items.map((item) => ({
         name: item.productName,
@@ -216,19 +226,20 @@ export default async function CustomerProfilePage({
           customer={{
             name: referenceSale.customerName,
             phone: referenceSale.customerPhone,
-            saleCount: customerSales.length,
+            saleCount: approvedSales.length,
             totalBoxes,
             totalSales: totals.sales,
             totalPaid: totals.paid,
             pending: pendingTotal,
             advance: advanceTotal,
+            unapprovedCollected,
           }}
           sales={pdfSales}
         />
       </div>
 
       <Card className="mb-6">
-        <CardContent className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-6">
+        <CardContent className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
           <div>
             <p className="text-xs text-muted-foreground">Phone</p>
             <p className="mt-1 flex items-center gap-1.5 font-medium">
@@ -258,8 +269,12 @@ export default async function CustomerProfilePage({
             </p>
           </div>
           <div>
+            <p className="text-xs text-muted-foreground">Unapproved collected</p>
+            <p className="mt-1 font-semibold">{money(unapprovedCollected)}</p>
+          </div>
+          <div>
             <p className="text-xs text-muted-foreground">Orders / visits · boxes</p>
-            <p className="mt-1 font-semibold">{customerSales.length} · {totalBoxes}</p>
+            <p className="mt-1 font-semibold">{approvedSales.length} · {totalBoxes}</p>
           </div>
         </CardContent>
       </Card>
@@ -297,6 +312,7 @@ export default async function CustomerProfilePage({
                     <CalendarDays className="h-4 w-4 text-muted-foreground" />
                     {noOrder ? "Visit" : "Sale"} · {dateLabel(sale.saleDate)}
                   </CardTitle>
+                  {sale.approvalStatus === "pending" ? <Badge variant="outline">Awaiting approval</Badge> : null}
                   {noOrder ? <Badge variant="outline">No Order</Badge> : (
                     <Badge variant={saleStatus === "Paid" ? "secondary" : saleStatus === "Partial" ? "outline" : "destructive"}>
                       {saleStatus}

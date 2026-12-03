@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db, payments, saleItems, sales, staff } from "@/db";
 import { todayIST } from "@/lib/dates";
 import { requireAdmin } from "@/lib/authorization";
+import { approvedSaleFilter, stockAffectingSaleFilter } from "@/lib/sale-status";
 
 export const metadata = { title: "Staff Profile" };
 
@@ -68,6 +69,7 @@ export default async function StaffProfilePage({
         eq(sales.agencyId, session.agencyId),
         gte(sales.saleDate, monthStart),
         lte(sales.saleDate, monthEnd),
+        approvedSaleFilter(),
         sql`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id} and ${saleItems.agencyId} = ${session.agencyId})`,
       ))
       .orderBy(desc(sales.saleDate), desc(sales.id)),
@@ -83,6 +85,7 @@ export default async function StaffProfilePage({
         eq(sales.agencyId, session.agencyId),
         gte(sales.saleDate, monthStart),
         lte(sales.saleDate, monthEnd),
+        approvedSaleFilter(),
         sql`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id} and ${saleItems.agencyId} = ${session.agencyId})`,
       ))
       .groupBy(sales.id),
@@ -92,14 +95,15 @@ export default async function StaffProfilePage({
         paid: sales.paidAmount,
       })
       .from(sales)
-      .where(and(relatedSaleFilter, sql`${sales.totalAmount} > ${sales.paidAmount}`)),
+      .where(and(relatedSaleFilter, sql`${sales.totalAmount} > ${sales.paidAmount}`, approvedSaleFilter())),
     db
       .select({
         amount: sql<string>`coalesce(sum(${payments.amount}), 0)`,
         paymentCount: count(payments.id),
       })
       .from(payments)
-      .where(and(eq(payments.agencyId, session.agencyId), eq(payments.staffId, staffId), gte(payments.paidOn, monthStart), lte(payments.paidOn, monthEnd))),
+      .innerJoin(sales, eq(payments.saleId, sales.id))
+      .where(and(eq(payments.agencyId, session.agencyId), eq(sales.agencyId, session.agencyId), eq(payments.staffId, staffId), gte(payments.paidOn, monthStart), lte(payments.paidOn, monthEnd), stockAffectingSaleFilter())),
     db
       .select({
         id: sales.id,
@@ -108,10 +112,11 @@ export default async function StaffProfilePage({
         totalAmount: sales.totalAmount,
         paidAmount: sales.paidAmount,
         paymentStatus: sales.paymentStatus,
+        approvalStatus: sales.approvalStatus,
         hasItems: sql<boolean>`exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id} and ${saleItems.agencyId} = ${session.agencyId})`,
       })
       .from(sales)
-      .where(and(eq(sales.agencyId, session.agencyId), eq(sales.staffId, staffId)))
+      .where(and(eq(sales.agencyId, session.agencyId), eq(sales.staffId, staffId), stockAffectingSaleFilter()))
       .orderBy(desc(sales.saleDate), desc(sales.id))
       .limit(100),
     db
@@ -125,7 +130,7 @@ export default async function StaffProfilePage({
       })
       .from(payments)
       .innerJoin(sales, and(eq(payments.saleId, sales.id), eq(sales.agencyId, session.agencyId)))
-      .where(and(eq(payments.agencyId, session.agencyId), eq(payments.staffId, staffId), gte(payments.paidOn, monthStart), lte(payments.paidOn, monthEnd)))
+      .where(and(eq(payments.agencyId, session.agencyId), eq(payments.staffId, staffId), gte(payments.paidOn, monthStart), lte(payments.paidOn, monthEnd), stockAffectingSaleFilter()))
       .orderBy(desc(payments.paidOn), desc(payments.id)),
   ]);
 
@@ -260,7 +265,10 @@ export default async function StaffProfilePage({
                   {sale.hasItems ? (
                     <>
                       <span className="block text-sm font-semibold">{money(Number(sale.totalAmount))}</span>
-                      <span className="text-xs text-muted-foreground capitalize">{sale.paymentStatus}</span>
+                      <span className="text-xs text-muted-foreground capitalize">
+                        {sale.approvalStatus === "pending" ? "Awaiting review · " : ""}
+                        {sale.paymentStatus}
+                      </span>
                     </>
                   ) : <span className="text-xs text-muted-foreground">No Order</span>}
                 </span>

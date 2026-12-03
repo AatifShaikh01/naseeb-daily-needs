@@ -4,6 +4,7 @@ import { db, payments, products, purchaseItems, purchases, saleItems, sales, sta
 import { addDays, todayIST } from "@/lib/dates";
 import { lowStockThreshold } from "@/lib/config";
 import { getSession } from "@/lib/actions/auth";
+import { approvedSaleFilter, stockAffectingSaleFilter } from "@/lib/sale-status";
 import { redirect } from "next/navigation";
 
 /* numeric/bigint → number (pg string deta hai) */
@@ -40,24 +41,25 @@ export async function getTodaySummary(today = todayIST()): Promise<TodaySummary>
       .select({ total: sql<string>`coalesce(sum(${saleItems.boxes}),0)` })
       .from(saleItems)
       .innerJoin(sales, eq(saleItems.saleId, sales.id))
-      .where(and(eq(sales.agencyId, agencyId), eq(saleItems.agencyId, agencyId), eq(sales.saleDate, today))),
+      .where(and(eq(sales.agencyId, agencyId), eq(saleItems.agencyId, agencyId), eq(sales.saleDate, today), approvedSaleFilter())),
     db
       .select({
         count: sql<string>`count(*) filter (where exists (select 1 from ${saleItems} where ${saleItems.saleId} = ${sales.id} and ${saleItems.agencyId} = ${agencyId}))`,
         total: sql<string>`coalesce(sum(${sales.totalAmount}),0)`,
       })
       .from(sales)
-      .where(and(eq(sales.agencyId, agencyId), eq(sales.saleDate, today))),
+      .where(and(eq(sales.agencyId, agencyId), eq(sales.saleDate, today), approvedSaleFilter())),
     db
       .select({
         total: sql<string>`coalesce(sum(${sales.totalAmount} - ${sales.paidAmount}),0)`,
       })
       .from(sales)
-      .where(eq(sales.agencyId, agencyId)),
+      .where(and(eq(sales.agencyId, agencyId), approvedSaleFilter())),
     db
       .select({ total: sql<string>`coalesce(sum(${payments.amount}),0)` })
       .from(payments)
-      .where(and(eq(payments.agencyId, agencyId), eq(payments.paidOn, today))),
+      .innerJoin(sales, eq(payments.saleId, sales.id))
+      .where(and(eq(payments.agencyId, agencyId), eq(sales.agencyId, agencyId), eq(payments.paidOn, today), stockAffectingSaleFilter())),
   ]);
 
   return {
@@ -78,7 +80,7 @@ export type MonthlySalesSummary = {
 export async function getMonthlySalesSummary(month: string): Promise<MonthlySalesSummary> {
   const agencyId = await currentAgencyId();
   const { start, end } = monthBounds(month);
-  const range = and(eq(sales.agencyId, agencyId), gte(sales.saleDate, start), lte(sales.saleDate, end));
+  const range = and(eq(sales.agencyId, agencyId), gte(sales.saleDate, start), lte(sales.saleDate, end), approvedSaleFilter());
 
   const totals = await db
     .select({
@@ -98,7 +100,7 @@ export async function getMonthlySalesSummary(month: string): Promise<MonthlySale
 /* ---------------- Today activity (stock in + sales) ---------------- */
 export type ActivityItem =
   | { kind: "stock"; id: number; time: Date; productName: string; size: string; boxes: number; note: string }
-  | { kind: "sale" | "visit"; id: number; time: Date; customerName: string; boxes: number; amount: number };
+  | { kind: "sale" | "visit"; id: number; time: Date; customerName: string; boxes: number; amount: number; approvalStatus: "pending" | "approved" | "declined" };
 
 export async function getTodayActivity(today = todayIST()): Promise<ActivityItem[]> {
   const agencyId = await currentAgencyId();
@@ -121,9 +123,10 @@ export async function getTodayActivity(today = todayIST()): Promise<ActivityItem
         createdAt: sales.createdAt,
         customerName: sales.customerName,
         totalAmount: sales.totalAmount,
+        approvalStatus: sales.approvalStatus,
       })
       .from(sales)
-      .where(and(eq(sales.agencyId, agencyId), eq(sales.saleDate, today))),
+      .where(and(eq(sales.agencyId, agencyId), eq(sales.saleDate, today), stockAffectingSaleFilter())),
   ]);
 
   // Aaj ki sales ke boxes alag query me — subquery wala raw SQL
@@ -157,6 +160,7 @@ export async function getTodayActivity(today = todayIST()): Promise<ActivityItem
       customerName: r.customerName,
       boxes: boxesBySale.get(r.id) ?? 0,
       amount: num(r.totalAmount),
+      approvalStatus: r.approvalStatus,
     })),
   ];
 
@@ -171,13 +175,13 @@ export type ProductStock = {
   size: string;
   balance: number;
   inBoxes: number;
-  soldBoxes: number;
+  committedBoxes: number;
   low: boolean;
 };
 
 export async function getProductStock(): Promise<ProductStock[]> {
   const agencyId = await currentAgencyId();
-  const [productRows, inRows, soldRows] = await Promise.all([
+  const [productRows, inRows, committedRows] = await Promise.all([
     db.select().from(products).where(eq(products.agencyId, agencyId)).orderBy(asc(products.id)),
     db
       .select({ productId: stockIn.productId, total: sql<string>`coalesce(sum(${stockIn.boxes}),0)` })
@@ -187,19 +191,20 @@ export async function getProductStock(): Promise<ProductStock[]> {
     db
       .select({ productId: saleItems.productId, total: sql<string>`coalesce(sum(${saleItems.boxes}),0)` })
       .from(saleItems)
-      .where(eq(saleItems.agencyId, agencyId))
+      .innerJoin(sales, eq(saleItems.saleId, sales.id))
+      .where(and(eq(saleItems.agencyId, agencyId), eq(sales.agencyId, agencyId), stockAffectingSaleFilter()))
       .groupBy(saleItems.productId),
   ]);
 
   const inMap = new Map(inRows.map((r) => [r.productId, num(r.total)]));
-  const soldMap = new Map(soldRows.map((r) => [r.productId, num(r.total)]));
+  const committedMap = new Map(committedRows.map((r) => [r.productId, num(r.total)]));
   const threshold = await lowStockThreshold(agencyId);
 
   return productRows.map((p) => {
     const inBoxes = inMap.get(p.id) ?? 0;
-    const soldBoxes = soldMap.get(p.id) ?? 0;
-    const balance = inBoxes - soldBoxes;
-    return { id: p.id, name: p.name, size: p.size, balance, inBoxes, soldBoxes, low: balance <= threshold };
+    const committedBoxes = committedMap.get(p.id) ?? 0;
+    const balance = inBoxes - committedBoxes;
+    return { id: p.id, name: p.name, size: p.size, balance, inBoxes, committedBoxes, low: balance <= threshold };
   });
 }
 
@@ -212,7 +217,7 @@ export async function getLast7DaysSales(today = todayIST()): Promise<DailySalesP
   const rows = await db
     .select({ date: sales.saleDate, total: sql<string>`coalesce(sum(${sales.totalAmount}),0)` })
     .from(sales)
-    .where(and(eq(sales.agencyId, agencyId), gte(sales.saleDate, start), lte(sales.saleDate, today)))
+    .where(and(eq(sales.agencyId, agencyId), gte(sales.saleDate, start), lte(sales.saleDate, today), approvedSaleFilter()))
     .groupBy(sales.saleDate);
 
   const map = new Map(rows.map((r) => [r.date, num(r.total)]));
@@ -238,7 +243,7 @@ export async function getPrevious7DaysSales(today = todayIST()): Promise<number>
   const rows = await db
     .select({ total: sql<string>`coalesce(sum(${sales.totalAmount}),0)` })
     .from(sales)
-    .where(and(eq(sales.agencyId, agencyId), gte(sales.saleDate, start), lte(sales.saleDate, end)));
+    .where(and(eq(sales.agencyId, agencyId), gte(sales.saleDate, start), lte(sales.saleDate, end), approvedSaleFilter()));
   return num(rows[0]?.total);
 }
 
@@ -256,7 +261,7 @@ export async function getStaffDelivery(today = todayIST()): Promise<StaffDeliver
       monthBoxes: sql<string>`coalesce(sum(case when ${sales.saleDate} >= ${monthStart} then ${saleItems.boxes} else 0 end),0)`,
     })
     .from(staff)
-    .leftJoin(sales, and(eq(sales.deliveredBy, staff.id), eq(sales.agencyId, agencyId)))
+    .leftJoin(sales, and(eq(sales.deliveredBy, staff.id), eq(sales.agencyId, agencyId), approvedSaleFilter()))
     .leftJoin(saleItems, and(eq(saleItems.saleId, sales.id), eq(saleItems.agencyId, agencyId)))
     .where(eq(staff.agencyId, agencyId))
     .groupBy(staff.id, staff.name)
@@ -283,7 +288,7 @@ export async function getTopPendingCustomers(limit = 5): Promise<PendingCustomer
       oldestDate: sql<string>`min(${sales.saleDate})`,
     })
     .from(sales)
-    .where(eq(sales.agencyId, agencyId))
+    .where(and(eq(sales.agencyId, agencyId), approvedSaleFilter()))
     .groupBy(sales.customerName, sales.customerPhone);
 
   const merged = new Map<string, PendingCustomer>();
@@ -338,21 +343,22 @@ export async function getDailyReport(date: string): Promise<DailyReport> {
         amount: sql<string>`coalesce(sum(${sales.totalAmount}),0)`,
       })
       .from(sales)
-      .where(and(eq(sales.agencyId, agencyId), eq(sales.saleDate, date))),
+      .where(and(eq(sales.agencyId, agencyId), eq(sales.saleDate, date), approvedSaleFilter())),
     db
       .select({ boxes: sql<string>`coalesce(sum(${saleItems.boxes}),0)` })
       .from(saleItems)
       .innerJoin(sales, eq(saleItems.saleId, sales.id))
-      .where(and(eq(saleItems.agencyId, agencyId), eq(sales.agencyId, agencyId), eq(sales.saleDate, date))),
+      .where(and(eq(saleItems.agencyId, agencyId), eq(sales.agencyId, agencyId), eq(sales.saleDate, date), approvedSaleFilter())),
     db
       .select({ total: sql<string>`coalesce(sum(${payments.amount}),0)` })
       .from(payments)
-      .where(and(eq(payments.agencyId, agencyId), eq(payments.paidOn, date))),
+      .innerJoin(sales, eq(payments.saleId, sales.id))
+      .where(and(eq(payments.agencyId, agencyId), eq(sales.agencyId, agencyId), eq(payments.paidOn, date), stockAffectingSaleFilter())),
     // pending at end of that date: all sales up to & including date
     db
       .select({ total: sql<string>`coalesce(sum(${sales.totalAmount} - ${sales.paidAmount}),0)` })
       .from(sales)
-      .where(and(eq(sales.agencyId, agencyId), lte(sales.saleDate, date))),
+      .where(and(eq(sales.agencyId, agencyId), lte(sales.saleDate, date), approvedSaleFilter())),
   ]);
 
   // product-wise stock-in for that date
@@ -413,7 +419,7 @@ export type MonthlyProfit = {
 export async function getMonthlyProfit(month: string): Promise<MonthlyProfit> {
   const agencyId = await currentAgencyId();
   const { start, end } = monthBounds(month);
-  const saleRange = and(eq(sales.agencyId, agencyId), gte(sales.saleDate, start), lte(sales.saleDate, end));
+  const saleRange = and(eq(sales.agencyId, agencyId), gte(sales.saleDate, start), lte(sales.saleDate, end), approvedSaleFilter());
   const purchRange = and(eq(purchases.agencyId, agencyId), gte(purchases.entryDate, start), lte(purchases.entryDate, end));
 
   const [soldRows, monthBuyRows, historyRows] = await Promise.all([
@@ -517,7 +523,7 @@ export type MonthlyReport = {
 export async function getMonthlyReport(month: string): Promise<MonthlyReport> {
   const agencyId = await currentAgencyId();
   const { start, end } = monthBounds(month);
-  const range = and(eq(sales.agencyId, agencyId), gte(sales.saleDate, start), lte(sales.saleDate, end));
+  const range = and(eq(sales.agencyId, agencyId), gte(sales.saleDate, start), lte(sales.saleDate, end), approvedSaleFilter());
 
   const [productSales, perSaleRows, staffDelivered, totals] = await Promise.all([
     db

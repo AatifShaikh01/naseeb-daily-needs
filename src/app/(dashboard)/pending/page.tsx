@@ -7,6 +7,7 @@ import { db, payments, products, saleItems, sales, staff } from "@/db";
 import { todayIST } from "@/lib/dates";
 import { getSession } from "@/lib/actions/auth";
 import { isStaffSession } from "@/lib/authorization";
+import { stockAffectingSaleFilter } from "@/lib/sale-status";
 
 export const metadata = { title: "Pending" };
 // DB-backed live page — build time pe prerender mat karo (data hamesha fresh chahiye).
@@ -62,6 +63,7 @@ export default async function PendingPage() {
     .where(
       and(
         eq(sales.agencyId, session.agencyId),
+        stockAffectingSaleFilter(),
         sql`(${sales.totalAmount} - ${sales.paidAmount}) > 0.005`,
         isStaffSession(session)
           ? or(eq(sales.staffId, session.uid), eq(sales.deliveredBy, session.uid))

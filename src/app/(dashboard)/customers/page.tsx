@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { db, sales } from "@/db";
 import { getSession } from "@/lib/actions/auth";
 import { isStaffSession } from "@/lib/authorization";
+import { approvedSaleFilter } from "@/lib/sale-status";
 
 export const metadata = { title: "Customers" };
 
@@ -34,6 +35,7 @@ export default async function CustomersPage() {
     .where(
       and(
         eq(sales.agencyId, session.agencyId),
+        approvedSaleFilter(),
         isStaffSession(session)
         ? or(eq(sales.staffId, session.uid), eq(sales.deliveredBy, session.uid))
         : undefined,
