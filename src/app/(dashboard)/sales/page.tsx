@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, ilike, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, lte, ne, or, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -47,7 +47,8 @@ export default async function SalesPage({
     db
       .select({ productId: saleItems.productId, total: sql<string>`coalesce(sum(${saleItems.boxes}),0)` })
       .from(saleItems)
-      .where(eq(saleItems.agencyId, session.agencyId))
+      .innerJoin(sales, eq(saleItems.saleId, sales.id))
+      .where(and(eq(saleItems.agencyId, session.agencyId), eq(sales.agencyId, session.agencyId), ne(sales.approvalStatus, "declined")))
       .groupBy(saleItems.productId),
   ]);
 

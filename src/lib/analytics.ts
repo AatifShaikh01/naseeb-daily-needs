@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
 
 import { db, payments, products, purchaseItems, purchases, saleItems, sales, staff, stockIn } from "@/db";
 import { addDays, todayIST } from "@/lib/dates";
@@ -187,7 +187,8 @@ export async function getProductStock(): Promise<ProductStock[]> {
     db
       .select({ productId: saleItems.productId, total: sql<string>`coalesce(sum(${saleItems.boxes}),0)` })
       .from(saleItems)
-      .where(eq(saleItems.agencyId, agencyId))
+      .innerJoin(sales, eq(saleItems.saleId, sales.id))
+      .where(and(eq(saleItems.agencyId, agencyId), eq(sales.agencyId, agencyId), ne(sales.approvalStatus, "declined")))
       .groupBy(saleItems.productId),
   ]);
 
@@ -343,7 +344,7 @@ export async function getDailyReport(date: string): Promise<DailyReport> {
       .select({ boxes: sql<string>`coalesce(sum(${saleItems.boxes}),0)` })
       .from(saleItems)
       .innerJoin(sales, eq(saleItems.saleId, sales.id))
-      .where(and(eq(saleItems.agencyId, agencyId), eq(sales.agencyId, agencyId), eq(sales.saleDate, date))),
+      .where(and(eq(saleItems.agencyId, agencyId), eq(sales.agencyId, agencyId), eq(sales.saleDate, date), ne(sales.approvalStatus, "declined"))),
     db
       .select({ total: sql<string>`coalesce(sum(${payments.amount}),0)` })
       .from(payments)

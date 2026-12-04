@@ -1,6 +1,6 @@
-import { sql } from "drizzle-orm";
+import { eq, ne, sql } from "drizzle-orm";
 
-import { db, products, saleItems, stockIn } from "@/db";
+import { db, products, saleItems, sales, stockIn } from "@/db";
 import { lowStockThreshold } from "@/lib/config";
 
 export type StockBalance = {
@@ -29,6 +29,8 @@ export async function getStockBalances(): Promise<Map<number, StockBalance>> {
         total: sql<string>`coalesce(sum(${saleItems.boxes}), 0)`,
       })
       .from(saleItems)
+      .innerJoin(sales, eq(saleItems.saleId, sales.id))
+      .where(ne(sales.approvalStatus, "declined"))
       .groupBy(saleItems.productId),
   ]);
 

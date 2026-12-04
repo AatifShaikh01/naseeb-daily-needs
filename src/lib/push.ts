@@ -1,7 +1,7 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import * as webpush from "web-push";
 
-import { db, products, pushSubscriptions, saleItems, stockIn } from "@/db";
+import { db, products, pushSubscriptions, saleItems, sales, stockIn } from "@/db";
 import { lowStockThreshold } from "@/lib/config";
 
 export type PushMessage = {
@@ -122,7 +122,8 @@ export async function getAgencyStockLevels(
     db
       .select({ productId: saleItems.productId, boxes: sql<number>`coalesce(sum(${saleItems.boxes}), 0)` })
       .from(saleItems)
-      .where(and(eq(saleItems.agencyId, agencyId), inArray(saleItems.productId, ids)))
+      .innerJoin(sales, eq(saleItems.saleId, sales.id))
+      .where(and(eq(saleItems.agencyId, agencyId), eq(sales.agencyId, agencyId), ne(sales.approvalStatus, "declined"), inArray(saleItems.productId, ids)))
       .groupBy(saleItems.productId),
   ]);
   const stockInByProduct = new Map(stockRows.map((row) => [row.productId, Number(row.boxes)]));

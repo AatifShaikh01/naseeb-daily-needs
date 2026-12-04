@@ -1,9 +1,9 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { StockBalanceList } from "@/components/stock/stock-balance-list";
-import { db, products, saleItems, stockIn } from "@/db";
+import { db, products, saleItems, sales, stockIn } from "@/db";
 import { lowStockThreshold } from "@/lib/config";
 import { getSession } from "@/lib/actions/auth";
 
@@ -28,7 +28,8 @@ export default async function StockPage() {
     db
       .select({ productId: saleItems.productId, total: sql<string>`coalesce(sum(${saleItems.boxes}),0)` })
       .from(saleItems)
-      .where(eq(saleItems.agencyId, session.agencyId))
+      .innerJoin(sales, eq(saleItems.saleId, sales.id))
+      .where(and(eq(saleItems.agencyId, session.agencyId), eq(sales.agencyId, session.agencyId), ne(sales.approvalStatus, "declined")))
       .groupBy(saleItems.productId),
   ]);
 
